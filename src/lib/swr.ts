@@ -3,19 +3,24 @@
  * Tiny shared cache: one in-flight request per key, last value kept so revisiting a screen renders instantly.
  * v1.0.39: values are also saved on this device per signed-in owner (localStorage), so an installed app opens
  * with the last Home, profit, To Claim, sales and records at once (offline too) and refreshes in the background.
+ * v1.0.51: saved copies live in IndexedDB (lib/persist.ts; localStorage fallback). Call `swrReady()` before the first
+ * read on a screen so the saved copy is loaded.
  */
+import { persistDisk, persistHydrated, persistReady, type Disk } from "@/lib/persist";
+
 type Entry = { at: number; value?: unknown; inflight?: Promise<unknown> };
 const store = new Map<string, Entry>();
 let scope: string | null = null;
 const PREFIX = "bp.swr.";
 
-interface Disk { getItem(k: string): string | null; setItem(k: string, v: string): void; removeItem(k: string): void; key(i: number): string | null; readonly length: number }
 let diskOverride: Disk | null | undefined;
 /** Tests only: forget memory (like an app restart); the saved copies stay. */
 export function _restart() { store.clear(); scope = null; }
 /** Tests only: a fake storage. */
 export function _setDisk(d: Disk | null) { diskOverride = d; }
-const disk = (): Disk | null => { if (diskOverride !== undefined) return diskOverride; try { return typeof window !== "undefined" ? window.localStorage : null; } catch { return null; } };
+const disk = (): Disk | null => { if (diskOverride !== undefined) return diskOverride; return typeof window !== "undefined" ? persistDisk : null; };
+/** Resolves when saved copies on this device can be read (tests with a fake disk: at once). Never rejects. */
+export function swrReady(): Promise<void> { return diskOverride !== undefined ? Promise.resolve() : persistReady(); }
 /** Before the session starts (first paint), the last signed-in owner on this device (same hint the session uses). */
 function hintUid(): string | null {
   try { const raw = disk()?.getItem("bp.lastUser"); return raw ? ((JSON.parse(raw) as { uid?: string }).uid ?? null) : null; } catch { return null; }
@@ -38,6 +43,12 @@ export function setSwrScope(id: string | null) {
   scope = id;
   if (same) return;
   store.clear();
+  dropOthers(id);
+  // Saved copies still loading (IndexedDB): drop other owners' copies again once they are in.
+  if (diskOverride === undefined && !persistHydrated()) void persistReady().then(() => { if (scope === id) dropOthers(id); });
+}
+
+function dropOthers(id: string | null) {
   const d = disk(); if (!d) return;
   try {
     const drop: string[] = [];

@@ -2,6 +2,17 @@
 
 Built from the git history (newest first). `main` → PROD, `dev` → DEV (same commit, fast-forwarded).
 
+## 2026-12-01 — v1.0.51
+
+Speed and Firestore reads for busy shops. No screen changes.
+- Home weekly profit card reads the last 8 days (it shows this Mon–Sun) instead of 70, and is computed once for both layouts.
+- Sales windows over 10 days no longer retry by themselves after a failure or the 15 s timeout, and the 30 s poll waits 2 minutes after such a failure (each attempt re-read the whole window).
+- Queue on a past day reads only that Manila day (`/api/shop/sales-rows?day=YYYY-MM-DD`) instead of every day from it to today.
+- Activity log with no filter reads one page of 31 entries instead of 200.
+- Saved owner and barber-link snapshots and saved Sales copies keep the queue revision they were read at; a relaunch within 6 h asks "changed since?" (1 read when unchanged) instead of re-reading everything.
+- Saved copies move from localStorage (about 5 MB, silently full for busy shops) to IndexedDB, with localStorage as the fallback; older copies are moved across once.
+- Service worker (cache `v51`): a saved page opens at once and refreshes in the background, instead of waiting up to 3.5 s on the network.
+
 ## 2026-11-10 — v1.0.50
 
 - Install page (Shops PH v2): stays linked from Settings and barber My sales after install. Shows Installed badge + Open app when installed. Rate & send feedback sheet only — no reviews list, average, or count, and the placeholder 4.8 / 1.2k+ rating is gone.

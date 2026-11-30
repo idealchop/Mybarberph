@@ -12,6 +12,7 @@ import { applyLocalFixtureUser, hydrateSession, idToken, sessionSnapshot, subscr
 import { setSwrScope } from "@/lib/swr";
 import { settleBarberLoad, type BarberLinkFailure } from "@/lib/barber-link-status";
 import { createQueue, drainQueue, isNetworkError, type OfflineQueue } from "@/lib/offline-queue";
+import { persistDisk, persistHydrated, persistReady } from "@/lib/persist";
 
 export interface CloudShop {
   id: string;
@@ -99,31 +100,47 @@ export async function api(path: string, init: RequestInit = {}) {
 /**
  * Last good owner snapshot, per uid, on this device (fast launch). Rendered at once on the next open and
  * replaced by the server's copy a moment later. Cleared on sign-out or when another account signs in.
+ * v1.0.51: kept in IndexedDB (lib/persist.ts, localStorage fallback) with the queue revision it was loaded at, so a
+ * relaunch asks "changed since rev?" instead of re-reading the newest 300 bookings when nothing changed.
  */
 const cacheKey = (id: string) => `bp.cloud.${id}`;
-type Cached = Pick<Snap, "shopId" | "chairId" | "shop" | "values" | "bookings">;
+type Cached = Pick<Snap, "shopId" | "chairId" | "shop" | "values" | "bookings"> & {
+  /** Queue revision this copy was loaded at (v1.0.51). Missing on older copies = re-read once. */
+  rev?: number;
+  /** When it was saved (ms). */
+  savedAt?: number;
+};
+/** A saved revision is trusted for this long. Older copies re-read once (plan dates and other shop fields refresh). */
+export const SAVED_REV_MAX_AGE_MS = 6 * 3600_000;
+/** The revision a saved copy may send on relaunch (0 = read in full). */
+export function savedRev(c: Pick<Cached, "rev" | "savedAt"> | null | undefined, now = Date.now()): number {
+  if (!c || typeof c.rev !== "number" || !(c.rev > 0) || typeof c.savedAt !== "number") return 0;
+  return now - c.savedAt >= 0 && now - c.savedAt < SAVED_REV_MAX_AGE_MS ? c.rev : 0;
+}
 function readCache(id: string): Cached | null {
-  try { const raw = localStorage.getItem(cacheKey(id)); return raw ? (JSON.parse(raw) as Cached) : null; } catch { return null; }
+  try { const raw = persistDisk.getItem(cacheKey(id)); return raw ? (JSON.parse(raw) as Cached) : null; } catch { return null; }
 }
 function writeCache(id: string, c: Cached) {
-  try { localStorage.setItem(cacheKey(id), JSON.stringify(c)); } catch { /* full or blocked: just no fast launch */ }
+  try { persistDisk.setItem(cacheKey(id), JSON.stringify(c)); } catch { /* full or blocked: just no fast launch */ }
 }
 function dropCaches(keep?: string) {
   try {
-    for (const k of Object.keys(localStorage)) if (k.startsWith("bp.cloud.") && k !== (keep ? cacheKey(keep) : "")) localStorage.removeItem(k);
+    const all: string[] = [];
+    for (let i = 0; i < persistDisk.length; i++) { const k = persistDisk.key(i); if (k) all.push(k); }
+    for (const k of all) if (k.startsWith("bp.cloud.") && k !== (keep ? cacheKey(keep) : "")) persistDisk.removeItem(k);
   } catch { /* blocked */ }
 }
 
 const barberCacheKey = (token: string) => `bp.barber.${token}`;
 function readBarberCache(token: string): Cached | null {
-  try { const raw = localStorage.getItem(barberCacheKey(token)); return raw ? (JSON.parse(raw) as Cached) : null; } catch { return null; }
+  try { const raw = persistDisk.getItem(barberCacheKey(token)); return raw ? (JSON.parse(raw) as Cached) : null; } catch { return null; }
 }
 function writeBarberCache(token: string, c: Cached) {
-  try { localStorage.setItem(barberCacheKey(token), JSON.stringify(c)); } catch { /* full or blocked */ }
+  try { persistDisk.setItem(barberCacheKey(token), JSON.stringify(c)); } catch { /* full or blocked */ }
 }
 /** A confirmed 404 means this token must not open from a saved copy either. */
 function clearBarberCache(token: string) {
-  try { localStorage.removeItem(barberCacheKey(token)); } catch { /* blocked */ }
+  try { persistDisk.removeItem(barberCacheKey(token)); } catch { /* blocked */ }
 }
 
 /* ---- v1.0.38 offline queue (visit saves only) ---- */
@@ -180,6 +197,11 @@ function wireQueue() {
   void queueTimer;
 }
 
+/** Snapshot fields of a saved copy (without its rev/savedAt), with this phone's waiting saves on top. */
+function snapOf(c: Cached): Pick<Snap, "shopId" | "chairId" | "shop" | "values" | "bookings"> {
+  return { shopId: c.shopId, chairId: c.chairId, shop: c.shop, values: c.values, bookings: withQueued(c.bookings ?? []) };
+}
+
 function base() {
   return mode?.kind === "barber" ? `/api/barber/${mode.token}` : "/api/shop";
 }
@@ -213,8 +235,9 @@ async function load(quiet = false) {
       barberToken: mode.kind === "barber" ? mode.token : null,
       ...data, bookings: withQueued(data.bookings),
     });
-    if (mode.kind === "owner" && uid) writeCache(uid, data);
-    if (mode.kind === "barber") writeBarberCache(mode.token, data);
+    const saved: Cached = { ...data, rev: typeof d.rev === "number" && d.rev > 0 ? d.rev : 0, savedAt: Date.now() };
+    if (mode.kind === "owner" && uid) writeCache(uid, saved);
+    if (mode.kind === "barber") writeBarberCache(mode.token, saved);
   } catch (e) {
     if (!stillThisLoad()) return;
     if (mode?.kind === "barber" && requestedBarber) {
@@ -237,7 +260,7 @@ async function load(quiet = false) {
       if (decision.action === "cache") {
         const cached = readBarberCache(requestedBarber);
         if (cached?.shopId) {
-          set({ ready: true, loading: false, error: null, linkFailure: null, barberToken: requestedBarber, mode: "barber", ...cached, bookings: withQueued(cached.bookings) });
+          set({ ready: true, loading: false, error: null, linkFailure: null, barberToken: requestedBarber, mode: "barber", ...snapOf(cached) });
           return;
         }
       }
@@ -309,7 +332,9 @@ export function startCloud() {
     const cached = readCache(next);
     if (cached) {
       // Fast launch: show the last saved copy now, refresh from the server in the background.
-      set({ ...EMPTY, ...cached, bookings: withQueued(cached.bookings), queued: queue?.ids() ?? [], ready: true, loading: false, mode: "owner" });
+      // v1.0.51: a recent copy sends its revision, so an unchanged shop answers "unchanged" (1 read, not 300+).
+      liveRev = savedRev(cached);
+      set({ ...EMPTY, ...snapOf(cached), queued: queue?.ids() ?? [], ready: true, loading: false, mode: "owner" });
       void syncOfflineQueue();
       void load(true).then(poll);
       return;
@@ -318,12 +343,25 @@ export function startCloud() {
     set({ ...EMPTY, ready: false, loading: true });
     void load().then(poll);
   };
-  subscribeSession(sync);
-  sync();
+  // v1.0.51: the saved copy lives in IndexedDB; wait for it to load (a few ms; 1.5 s cap, then localStorage) before the
+  // first read, so a relaunch still paints the last screen instead of a loader.
+  if (persistHydrated()) { subscribeSession(sync); sync(); return; }
+  void persistReady().then(() => { subscribeSession(sync); sync(); });
 }
 
 /** Opens the store for a barber's chair link. */
 export function startBarberCloud(token: string) {
+  // v1.0.51: saved copies load from IndexedDB first. Until then, show "opening" for this token (never another snapshot).
+  if (!persistHydrated()) {
+    if (!(mode?.kind === "barber" && mode.token === token)) {
+      mode = { kind: "barber", token };
+      started = true;
+      liveRev = 0;
+      set({ ...EMPTY, ready: false, loading: true, error: null, linkFailure: null, barberToken: token, mode: "barber" });
+    }
+    void persistReady().then(() => { if (mode?.kind === "barber" && mode.token === token) startBarberCloud(token); });
+    return;
+  }
   // Keep showing this token's open snapshot across a re-render. Any other snapshot (owner, or another link)
   // is not this barber: drop it before the screen can treat a missing chair as a turned-off link.
   const keep = mode?.kind === "barber" && mode.token === token && Boolean(snap.shopId);
@@ -334,7 +372,8 @@ export function startBarberCloud(token: string) {
   if (!keep) {
     const cached = readBarberCache(token);
     if (cached?.shopId) {
-      set({ ...EMPTY, ...cached, bookings: withQueued(cached.bookings), queued: queue?.ids() ?? [], ready: true, loading: true, error: null, linkFailure: null, barberToken: token, mode: "barber" });
+      liveRev = savedRev(cached);
+      set({ ...EMPTY, ...snapOf(cached), queued: queue?.ids() ?? [], ready: true, loading: true, error: null, linkFailure: null, barberToken: token, mode: "barber" });
     } else {
       set({ ...EMPTY, queued: queue?.ids() ?? [], ready: false, loading: true, error: null, linkFailure: null, barberToken: token, mode: "barber" });
     }

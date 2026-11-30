@@ -106,11 +106,22 @@ export async function stateActivity(shopId: string, docId: string, prevRaw: stri
   for (const e of out.slice(0, 20)) await logActivity(shopId, e);
 }
 
+/** True when the Activity log asks for everything (no location, role, person or type filter). */
+export function activityUnfiltered(q: { loc?: string; role?: string; actor?: string; type?: string }) {
+  return (!q.loc || q.loc === "all") && (!q.role || q.role === "all") && !q.actor && (!q.type || q.type === "all");
+}
+
 /** Owner: newest-first activity with in-memory filters (no composite indexes). Cursor = `at` of the last row. */
 export async function listActivity(shopId: string, q: { before?: number; loc?: string; role?: string; actor?: string; type?: string; limit?: number }) {
   const want = Math.min(50, q.limit ?? 30);
   const out: ActivityEntry[] = [];
   let cursor = q.before ?? Date.now() + 1;
+  // v1.0.51: no filter = read one page of want + 1 (the extra row says "there is more"), not 200 to show 30.
+  if (activityUnfiltered(q)) {
+    const snap = await shop(shopId).collection("activity").where("at", "<", cursor).orderBy("at", "desc").limit(want + 1).get();
+    const items = snap.docs.slice(0, want).map((d) => d.data() as ActivityEntry);
+    return { items, next: snap.docs.length > want && items.length ? items[items.length - 1]!.at : null };
+  }
   for (let page = 0; page < 6 && out.length < want; page++) {
     const snap = await shop(shopId).collection("activity").where("at", "<", cursor).orderBy("at", "desc").limit(200).get();
     if (snap.empty) { cursor = 0; break; }

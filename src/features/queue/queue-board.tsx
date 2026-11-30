@@ -41,8 +41,8 @@ export function QueueBoard() {
   const placeOf = (r: ChairRequest) => (allLocs ? shops.branches.find((b) => b.id === (r.locationId || HOME_LOCATION_ID))?.name ?? "" : "");
   // v1.0.24: the live list is only the newest 300 bookings; count the day from the server window (sales-rows, same
   // whole-Manila-day source as the barber History), merged with live copies (newer wins), scoped like the live rows.
-  const back = Math.min(3650, Math.max(2, Math.round((Date.parse(`${todayKey()}T00:00:00+08:00`) - Date.parse(`${day}T00:00:00+08:00`)) / 86_400_000) + 2));
-  const deep = useSalesRows(back);
+  // v1.0.51: a past day reads only that Manila day (?day=), not every day from it to today. Today keeps the 2-day window.
+  const deep = useSalesRows(2, false, true, isToday ? undefined : day);
   const live = useChairRequests().rows;
   const scoped = useMemo(() => (deep ? rowsForLocation(mergeLiveRows(deep, live), queueLoc, allLocs, HOME_LOCATION_ID) : rows), [deep, live, rows, queueLoc, allLocs]);
   const dayDone = useMemo(() => doneOnDay(scoped, day), [scoped, day]);

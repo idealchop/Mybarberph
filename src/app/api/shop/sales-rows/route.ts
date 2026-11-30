@@ -2,15 +2,20 @@ import { getCaller, json, unauthorized } from "@/lib/server/auth";
 import { ensureLiveRev, manilaDayStart, shopRef } from "@/lib/server/shops";
 import type { ChairRequest } from "@/lib/booking-types";
 import { cappedGet } from "@/lib/server/capped-read";
+import { salesDay } from "@/lib/sales-day";
 
 export const dynamic = "force-dynamic";
 
-/** Owner: visits from the last N Manila days (default 28, max 124), trimmed to what Sales needs. */
+/** Owner: visits from the last N Manila days (default 28), or one Manila day (?day=), trimmed to what Sales needs. */
 export async function GET(req: Request) {
   const me = await getCaller(req);
   if (!me) return unauthorized();
-  const days = Math.min(3650, Math.max(1, Number(new URL(req.url).searchParams.get("days")) || 28));
-  const from = manilaDayStart() - (days - 1) * 86_400_000;
+  const sp = new URL(req.url).searchParams;
+  // v1.0.51: ?day=YYYY-MM-DD reads just that Manila day (Queue on a past day) instead of every day since.
+  const day = salesDay(sp.get("day"));
+  const days = day ? 1 : Math.min(3650, Math.max(1, Number(sp.get("days")) || 28));
+  const from = day ? day.from : manilaDayStart() - (days - 1) * 86_400_000;
+  const end = day ? day.end : null;
   const shop = (await shopRef(me.uid).get()).data() as { queueRev?: number } | undefined;
   const rev = await ensureLiveRev(me.uid, shop?.queueRev);
   const since = Number(new URL(req.url).searchParams.get("rev"));
@@ -24,12 +29,15 @@ export async function GET(req: Request) {
   const cap = Math.min(150_000, Math.max(12_000, days * 1_000));
   // Finished cuts by completion day, plus anything opened in the window (so a cut booked earlier still counts on the day it finished).
   const read = (field: "completedAt" | "createdAt", start: number) => {
-    const q = col.where(field, ">=", start);
+    const ge = col.where(field, ">=", start);
+    // Same single-field index as before: a range on one field, ordered by it.
+    const q = end != null ? ge.where(field, "<", end) : ge;
     // Newest first: the cap drops the OLDEST rows, never today's (ascending order used to cut off recent cuts).
     const ordered = q.orderBy(field, "desc");
     return cappedGet(full ? ordered : ordered.select(...keep), cap, `sales-rows(${field},${days}d)`);
   };
-  const [doneSnap, openSnap] = await Promise.all([read("completedAt", from), read("createdAt", from - 86_400_000)]);
+  // One day: finished that day (Completed) or opened that day (Current), exactly what queue-day.ts counts.
+  const [doneSnap, openSnap] = await Promise.all([read("completedAt", from), read("createdAt", day ? from : from - 86_400_000)]);
   const byId = new Map<string, ChairRequest>();
   for (const d of [...doneSnap.docs, ...openSnap.docs]) {
     const b = d.data() as ChairRequest & Record<string, unknown>;
