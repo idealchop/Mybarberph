@@ -12,7 +12,7 @@ describe("Walk-in and Start the haircut work offline", () => {
     const sw = readFileSync("public/sw.js", "utf8");
     expect(sw).toMatch(/const SHELL = \[[^\]]*"\/queue\/new"/);
     expect(sw).toMatch(/const SHELL = \[[^\]]*"\/queue"/);
-    expect(sw).toContain('const GEN = "v45"');
+    expect(sw).toContain('const GEN = "v51"'); // v1.0.51 bumped (navigations stale-while-revalidate)
   });
   it("after Start the haircut the owner goes to /home (cached), not / (a redirect)", () => {
     const s = readFileSync("src/features/walkin/walk-in-screen.tsx", "utf8");

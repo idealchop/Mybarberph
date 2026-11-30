@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { api } from "@/lib/cloud";
 import { useSession } from "@/lib/session";
-import { cached, fetchShared, invalidate, setCached } from "@/lib/swr";
+import { cached, fetchShared, invalidate, setCached, swrReady } from "@/lib/swr";
 import { adjustKey, applyAdjustment, type ClaimAdjustment } from "@/lib/claim-adjusts";
 import { applyPendingClaim, PENDING_PREFIX, rollbackPendingClaim, type PendingClaim } from "@/lib/remit-optimistic";
 
@@ -71,12 +71,18 @@ export function useRemit(loc: string) {
   }, [loc, load]);
   useEffect(() => {
     if (!user) return;
-    let tries = 0;
+    let tries = 0, live = true;
     const get = () => load(10_000).catch(() => { if (tries++ < 2) window.setTimeout(get, 1200); });
-    void get();
+    // v1.0.51: saved copies load from IndexedDB first, so the saved To Claim shows before the network answers.
+    void swrReady().then(() => {
+      if (!live) return;
+      const c = cached<Remit>(`remit:${loc}`);
+      if (c) setState((s) => (s?.loc === loc ? s : { loc, d: withPending(c, loc) }));
+      void get();
+    });
     const t = window.setInterval(() => { if (document.visibilityState === "visible") void load().catch(() => undefined); }, 30_000);
-    return () => window.clearInterval(t);
-  }, [user, load]);
+    return () => { live = false; window.clearInterval(t); };
+  }, [user, load, loc]);
   /** Claim: optimistic (green at once in every view), rolled back to red on failure, then every view refetches. */
   const claim = async (barberId: string, locationId: string, day?: string, bookingIds: string[] = [], adjust?: { expected: number; received: number }) => {
     const key = `${barberId}@${locationId}`;

@@ -18,7 +18,7 @@ import { useAuthGate } from "@/components/auth/auth-gate-provider";
 import { useSession } from "@/lib/session";
 import { peso } from "@/lib/format";
 import { salesReport } from "@/lib/sales-report";
-import { ProfitReportCard, SalesChartCard } from "@/features/sales";
+import { ProfitReportCardView, SalesChartCard, useProfitWeekPreview } from "@/features/sales";
 import { dayBoard, todayKey } from "@/lib/queue-day";
 import { elapsedLabel, markInChair, onlineOpenToday, setRequestStatus, todayFigures, useChairRequests, useScopedRequests, type ChairRequest } from "@/lib/chair-bookings";
 import { ALL_LOCATIONS, branchName, inLocation, useShopLocations } from "@/lib/shop-locations";
@@ -94,6 +94,8 @@ export function HomeScreen() {
   // v1.0.24: today's counts come from the server's whole-Manila-day query (sales-rows, every branch), merged with the
   // live copies (newer wins). The live list is only the newest 300 bookings, so on a busy day it dropped the morning.
   const deepToday = useSalesRows(2);
+  // v1.0.51: one weekly-profit computation for both layouts (mobile + desktop are both in the page).
+  const weekly = useProfitWeekPreview();
   const counted = useMemo(
     () => mergeLiveRows(deepToday, live).filter((row) => inLocation(row.locationId, shops.enabled, shops.viewingAll, shops.scopeId)),
     [deepToday, live, shops.enabled, shops.viewingAll, shops.scopeId],
@@ -209,7 +211,7 @@ export function HomeScreen() {
           <Link href="/queue?channel=online" aria-label="Online bookings today" className="block min-w-0 rounded-card"><StatCard className="min-w-0 overflow-hidden px-3 pb-3" label="Online" value={<FitValue full={String(online)} compact={compactCount(online)} />} /></Link>
           <Link href="/sales/profit" aria-label="Cash to claim from barbers" className="block min-w-0 rounded-card"><StatCard className="min-w-0 overflow-hidden px-3 pb-3" label="To Claim" value={remit.loading ? <Sk className="mt-1 h-7 w-20" /> : remit.unavailable ? "–" : <FitValue full={peso(toClaim)} compact={compactPeso(toClaim)} />} /></Link>
         </div>
-        <ProfitReportCard className="mx-4 mt-3" />
+        <ProfitReportCardView className="mx-4 mt-3" preview={weekly} />
         {needsSetup ? <SetupCard className="mx-4 mt-3" /> : null}
         <CompanionCard className="mx-4 mt-3" />
         <HomeShortcuts className="mx-4 mt-3" />
@@ -252,7 +254,7 @@ export function HomeScreen() {
           <Link href="/queue?channel=online" aria-label="Online bookings today" className="block min-w-0 rounded-card"><StatCard className="pb-3" label="Online" value={String(online)} /></Link>
           <Link href="/sales?view=barbers" aria-label="Cash to claim from barbers" className="block min-w-0 rounded-card"><StatCard className="pb-3" label="To Claim" value={remit.loading ? <Sk className="mt-1 h-7 w-24" /> : remit.unavailable ? "–" : peso(toClaim)} /></Link>
         </div>
-        <ProfitReportCard className="mt-5" />
+        <ProfitReportCardView className="mt-5" preview={weekly} />
         <CompanionCard className="mt-5" />
         <HomeShortcuts className="mt-5" />
         <SalesChartCard className="mt-5" series={todaySales.series} kind="hour" sales={todaySales.sales} />

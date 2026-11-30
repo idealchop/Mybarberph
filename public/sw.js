@@ -1,12 +1,13 @@
 /* Barbers.ph service worker (v1.0.39: offline-first PWA).
  * - Never touches /api, /__/auth, Firebase or any cross-origin request except images (no caching of API or auth).
- * - Navigations: network first (3.5 s), then the last good copy of that page, then /offline.html. Never rejects.
+ * - Navigations (v1.0.51): the saved copy of that page at once (pages are static shells; data loads from /api), refreshed
+ *   in the background. With no saved copy: network first (3.5 s), then /offline.html. Never rejects.
  * - Next.js RSC / prefetch requests (?_rsc= or RSC header): network first, then the cached payload for that page;
  *   on a miss a non-RSC 503 makes the router fall back to a full page load (which then gets the cached page).
  * - Build assets, fonts, icons and images: stale-while-revalidate; a missing image gets a blank image, never "?".
  * - Install precaches the app shell, the offline page and every icon/image (public/sw-precache.json).
  * - Old caches are deleted on activate (cache names carry GEN and the build). */
-const GEN = "v45"; // v1.0.45: /queue and /queue/new precached at install
+const GEN = "v51"; // v1.0.51: navigations open from the saved page at once (stale-while-revalidate)
 const VERSION = new URL(self.location.href).searchParams.get("v") || "0";
 const PAGES = `bp-pages-${GEN}-${VERSION}`;
 const ASSETS = `bp-assets-${GEN}-${VERSION}`;
@@ -39,10 +40,20 @@ async function offlinePage() {
   return (await match(OFFLINE)) || new Response("<!doctype html><meta name=viewport content='width=device-width'><title>Offline</title><body style='font-family:system-ui;padding:40px 20px'><h1>You're offline</h1><p>Open the app again when you have internet.</p><button onclick='location.reload()'>Try again</button>", { status: 200, headers: { "content-type": "text/html; charset=utf-8" } });
 }
 
-async function navigate(req, url) {
+async function savePage(url, res) {
+  if (res.ok && (res.type === "basic" || res.type === "default") && !res.redirected) await put(PAGES, pageKey(url), res.clone());
+}
+
+async function navigate(event, req, url) {
+  // v1.0.51: a saved page opens at once (no 3.5 s wait on a slow network or a cold server); refresh it for next time.
+  const hit = url.pathname === "/" ? null : await match(pageKey(url));
+  if (hit) {
+    event.waitUntil(fetch(req).then((res) => savePage(url, res)).catch(() => undefined));
+    return hit;
+  }
   try {
     const res = await Promise.race([fetch(req), timeout(3500)]);
-    if (res.ok && (res.type === "basic" || res.type === "default") && !res.redirected) await put(PAGES, pageKey(url), res.clone());
+    await savePage(url, res);
     if (res.ok || res.status < 500) return res;
     throw new Error(`HTTP ${res.status}`);
   } catch {
@@ -137,7 +148,7 @@ self.addEventListener("fetch", (event) => {
     return;
   }
   if (skip(url)) return;
-  if (req.mode === "navigate") { event.respondWith(navigate(req, url)); return; }
+  if (req.mode === "navigate") { event.respondWith(navigate(event, req, url)); return; }
   if (isRsc(req, url)) { event.respondWith(rsc(req, url)); return; }
   event.respondWith(asset(event, req, url));
 });
