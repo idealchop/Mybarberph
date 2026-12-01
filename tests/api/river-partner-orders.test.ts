@@ -70,6 +70,22 @@ describe("River Partner API v1 (dev)", () => {
     expect(res.status).toBe(400);
   });
 
+  it("TC-RB-API-04b a picked time (scheduledAt) is stored and labelled in Manila time", async () => {
+    const at = Date.UTC(2030, 0, 1, 1, 0); // 9:00 AM Manila
+    const now = Date.now;
+    Date.now = () => at - 86_400_000;
+    try {
+      const res = await createRoute(req("POST", `/api/river/v1/shops/${SHOP}/bookings`, { customerName: "Ana", serviceIds: ["haircut"], slotLabel: "Tue, Jan 1, 9:00 AM", scheduledAt: at }, key()), p({ shopId: SHOP }));
+      expect(res.status).toBe(201);
+      const { booking } = (await res.json()) as { booking: { id: string } };
+      const row = fs.store[`shops/${SHOP}/bookings/${booking.id}`] as Record<string, unknown>;
+      expect(row.scheduledAt).toBe(at);
+      expect(String(row.slotLabel)).toContain("9:00");
+    } finally {
+      Date.now = now;
+    }
+  });
+
   it("TC-RB-API-05 cancel while requested → cancelled; replay returns the same; a later owner write can't move it forward", async () => {
     const { booking } = await create();
     const k = key();

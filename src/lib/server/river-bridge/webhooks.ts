@@ -37,6 +37,15 @@ export interface DeliverDeps {
 /** Backoff before each retry (first try is immediate). */
 export const RETRY_DELAYS_MS = [2_000, 10_000, 30_000];
 
+/**
+ * The Bridge verifies webhook signatures over its own route, `/hooks/{app}`, not the public
+ * `/bridge/hooks/{app}` URL path (Cloud Functions strips the function name). Same as Shops.ph.
+ */
+export function webhookSignaturePath(hookUrl: string): string {
+  const path = new URL(hookUrl).pathname;
+  return path.replace(/^\/bridge(?=\/hooks\/)/, "");
+}
+
 /** One signed POST. Returns "ok", "retry" (network/5xx/408/429) or "fail" (other 4xx). */
 export async function sendWebhookOnce(cfg: Extract<WebhookConfig, { ok: true }>, event: WebhookEvent, deps: DeliverDeps = {}): Promise<"ok" | "retry" | "fail"> {
   const doFetch = deps.fetch ?? fetch;
@@ -44,7 +53,7 @@ export async function sendWebhookOnce(cfg: Extract<WebhookConfig, { ok: true }>,
   const body = JSON.stringify(event);
   try {
     const token = await mint(cfg.audience);
-    const signed = signRequest({ method: "POST", pathWithQuery: new URL(cfg.url).pathname, body, keyId: cfg.keyId, secret: cfg.secret, authorization: `Bearer ${token}`, idempotencyKey: event.id, now: deps.now?.() });
+    const signed = signRequest({ method: "POST", pathWithQuery: webhookSignaturePath(cfg.url), body, keyId: cfg.keyId, secret: cfg.secret, authorization: `Bearer ${token}`, idempotencyKey: event.id, now: deps.now?.() });
     const res = await doFetch(cfg.url, { method: "POST", headers: signed.headers, body, signal: AbortSignal.timeout(5000) });
     if (res.ok) return "ok";
     return res.status >= 500 || res.status === 408 || res.status === 429 ? "retry" : "fail";

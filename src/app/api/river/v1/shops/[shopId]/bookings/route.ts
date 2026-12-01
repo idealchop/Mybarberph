@@ -6,6 +6,7 @@ import { RIVER_MOBILE_SOURCE, toOrder } from "@/lib/river-status";
 
 type Body = Record<string, unknown> & { serviceIds?: string[]; customer?: { ref?: string; name?: string; phoneE164?: string } };
 const s = (v: unknown) => (typeof v === "string" ? v : undefined);
+const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : typeof v === "string" && v.trim() && Number.isFinite(Number(v)) ? Number(v) : undefined);
 
 /** POST — create a ticket for a River Mobile customer (source river_mobile). It shows in the shop's Queue → Online as requested. Scope orders:write + Idempotency-Key. */
 export async function POST(req: Request, { params }: { params: Promise<{ shopId: string }> }) {
@@ -21,6 +22,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ shopId:
         serviceId: s(b.serviceId), serviceIds: Array.isArray(b.serviceIds) ? b.serviceIds.filter((x): x is string => typeof x === "string") : undefined,
         contact: s(b.contact) ?? s(customer?.phoneE164), customerLabel: name, slotLabel: s(b.slotLabel),
         payWhere: s(b.payWhere), locationId: s(b.locationId), externalId: s(b.externalId) ?? s(b.externalRef), customerRef: s(customer?.ref),
+        scheduledAt: num(b.scheduledAt), barberId: s(b.barberId),
         source: RIVER_MOBILE_SOURCE,
       });
       await rememberRiverOrder(shopId, row.id);

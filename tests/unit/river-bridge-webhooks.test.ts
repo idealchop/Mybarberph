@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ChairRequest } from "@/lib/booking-types";
 import { canCustomerCancel, isRiverSource, publicStatus, toOrder, webhookEventId, webhookEventType } from "@/lib/river-status";
-import { buildWebhookEvent, deliverWebhook, emitStatusWebhook, sendWebhookOnce } from "@/lib/server/river-bridge/webhooks";
+import { buildWebhookEvent, deliverWebhook, emitStatusWebhook, sendWebhookOnce, webhookSignaturePath } from "@/lib/server/river-bridge/webhooks";
 import { verifyRequest } from "@/lib/server/river-bridge/verify";
 import { MemoryNonceStore } from "@/lib/server/river-bridge/nonce";
 import { IDEMPOTENCY_KEY } from "@/lib/server/river-bridge/idempotency";
@@ -74,12 +74,20 @@ describe("webhook events", () => {
     expect(headers["X-River-Key-Id"]).toBe("barbers-to-bridge-dev-v1");
     expect(headers["X-River-Signature"]).toMatch(/^v1=[0-9a-f]{64}$/);
     const bridgeVerify = (secret: string) => verifyRequest(
-      { method: "POST", pathWithQuery: "/bridge/hooks/barbers", headers, rawBody: String(captured!.init.body), secure: true },
+      { method: "POST", pathWithQuery: "/hooks/barbers", headers, rawBody: String(captured!.init.body), secure: true },
       { audience: WEBHOOK_URL_DEV, secrets: [{ keyId: "barbers-to-bridge-dev-v1", secret }], allowedEmails: [RUNTIME_SA], oidc: { verify: async (_t, aud) => ({ email: RUNTIME_SA, audience: aud }) }, nonces: new MemoryNonceStore(), allowKeyFallback: false, requireHttps: true },
     );
     expect((await bridgeVerify(W1)).ok).toBe(true);
     // The request-direction secret must not validate a webhook.
     expect((await bridgeVerify(REQ)).ok).toBe(false);
+    // The Bridge checks the signature over its route (/hooks/barbers); the full URL path must not match.
+    const fullPath = await verifyRequest(
+      { method: "POST", pathWithQuery: "/bridge/hooks/barbers", headers, rawBody: String(captured!.init.body), secure: true },
+      { audience: WEBHOOK_URL_DEV, secrets: [{ keyId: "barbers-to-bridge-dev-v1", secret: W1 }], allowedEmails: [RUNTIME_SA], oidc: { verify: async (_t, aud) => ({ email: RUNTIME_SA, audience: aud }) }, nonces: new MemoryNonceStore(), allowKeyFallback: false, requireHttps: true },
+    );
+    expect(fullPath.ok).toBe(false);
+    expect(webhookSignaturePath("https://asia-southeast1-rivermobile-ph.cloudfunctions.net/bridge/hooks/barbers")).toBe("/hooks/barbers");
+    expect(webhookSignaturePath("https://bridge.example.com/hooks/barbers")).toBe("/hooks/barbers");
   });
 
   it("TC-RB-WH-03 retries with backoff on 5xx/network, stops on 4xx, fresh nonce each try", async () => {
