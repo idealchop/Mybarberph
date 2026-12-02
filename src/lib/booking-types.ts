@@ -43,6 +43,8 @@ export interface ChairRequest {
   cancelReason?: string;
   /** How it was paid (cash, GCash at the shop, or online). */
   payMethod?: PayMethod;
+  /** Paid online through River Mobile (River Bridge, PayMongo). Shown as "Paid online"; refunds clear `paid`. */
+  riverPayment?: import("./river-payment").RiverPayment | null;
   /** Owner's note on this visit. */
   notes?: string;
   /** How the customer said they'd pay at booking (QR page). */

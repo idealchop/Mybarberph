@@ -2,6 +2,7 @@ import "server-only";
 import { adminDb } from "@/lib/firebase/admin";
 import type { ChairRequest } from "@/lib/booking-types";
 import { canCustomerCancel, isRiverSource } from "@/lib/river-status";
+import { nextRiverPayment, RiverPaymentConflict, type RiverPaymentInput } from "@/lib/river-payment";
 import { bumpQueueRev, getBooking, shopRef, verifyBooking } from "./shops";
 
 /**
@@ -76,4 +77,42 @@ export async function checkInRiverOrder(orderId: string, code?: string, shopHint
   const r = await verifyBooking(b.shopId, b.ref);
   if (!r.ok) return r.reason === "not_found" ? { kind: "not_found" } : { kind: "conflict", reason: r.reason };
   return { kind: "ok", booking: r.booking };
+}
+
+export type PaymentResult =
+  | { kind: "not_found" }
+  | { kind: "conflict" }
+  | { kind: "ok"; booking: ChairRequest; duplicate: boolean };
+
+/**
+ * River Mobile paid this visit online (or refunded it). Stored as `riverPayment`; while paid the ticket
+ * also reads `paid: true, payMethod: "online"` so the queue and sales show "Paid online" and the shop never
+ * collects twice. A refund clears `paid` (unless the shop had recorded its own payment). Any status.
+ */
+export async function recordRiverPayment(orderId: string, input: RiverPaymentInput, shopHint?: string): Promise<PaymentResult> {
+  const found = await findRiverOrder(orderId, shopHint);
+  if (!found) return { kind: "not_found" };
+  const ref = shopRef(found.shopId).collection("bookings").doc(found.id);
+  try {
+    const res = await adminDb().runTransaction(async (tx): Promise<PaymentResult> => {
+      const cur = (await tx.get(ref)).data() as ChairRequest | undefined;
+      if (!cur || !isRiverSource(cur.source)) return { kind: "not_found" };
+      const now = Date.now();
+      const next = nextRiverPayment(cur.riverPayment, input, new Date(now).toISOString());
+      if (next.duplicate) return { kind: "ok", booking: cur, duplicate: true };
+      const shopPaid = Boolean(cur.paid) && !cur.riverPayment && cur.payMethod !== "online";
+      const patch: Partial<ChairRequest> = { riverPayment: next.payment, updatedAt: now };
+      if (!shopPaid) {
+        if (next.payment.status === "paid") Object.assign(patch, { paid: true, payMethod: "online" });
+        else patch.paid = false;
+      }
+      tx.set(ref, patch, { merge: true });
+      return { kind: "ok", booking: { ...cur, ...patch } as ChairRequest, duplicate: false };
+    });
+    if (res.kind === "ok" && !res.duplicate) await bumpQueueRev(found.shopId);
+    return res;
+  } catch (e) {
+    if (e instanceof RiverPaymentConflict) return { kind: "conflict" };
+    throw e;
+  }
 }

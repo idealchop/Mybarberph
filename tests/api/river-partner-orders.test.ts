@@ -28,6 +28,7 @@ const getRoute = (await import("@/app/api/river/v1/shops/[shopId]/bookings/[id]/
 const cancelRoute = (await import("@/app/api/river/v1/orders/[id]/cancel/route")).POST;
 const checkInRoute = (await import("@/app/api/river/v1/orders/[id]/check-in/route")).POST;
 const verifyRoute = (await import("@/app/api/river/v1/shops/[shopId]/verify/route")).POST;
+const paymentRoute = (await import("@/app/api/river/v1/orders/[id]/payment/route")).POST;
 const healthRoute = (await import("@/app/api/river/v1/health/route")).GET;
 const { putBooking } = await import("@/lib/server/shops");
 
@@ -144,5 +145,30 @@ describe("River Partner API v1 (dev)", () => {
     expect(idemDocs.length).toBeGreaterThan(3);
     for (const [, d] of [...nonceDocs, ...idemDocs]) expect((d as { expireAt?: unknown }).expireAt).toBeDefined();
     expect(JSON.stringify(nonceDocs)).not.toContain(SECRET);
+  });
+
+  it("TC-RB-API-PAY River Mobile online payment: paid shows as Paid online, repeats are duplicates, another payment is 409, refund clears paid", async () => {
+    const { booking } = await create();
+    const path = `/api/river/v1/orders/${booking.id}/payment`;
+    const paid = { status: "paid", method: "card", amountCentavos: 25000, reference: "pay_unit_1", paidAt: "2026-12-02T03:00:00.000Z", shopId: SHOP };
+    const pay = async (body: unknown, idem = key()) => paymentRoute(req("POST", path, body, idem), p({ id: booking.id }));
+    expect((await pay(paid, "")).status).toBe(400);
+    expect((await pay({ ...paid, method: "cash" })).status).toBe(400);
+    const first = await pay(paid);
+    expect(first.status).toBe(200);
+    expect(await first.json()).toMatchObject({ orderId: booking.id, duplicate: false, payment: { status: "paid", amountCentavos: 25000 } });
+    const row = () => fs.store[`shops/${SHOP}/bookings/${booking.id}`] as Record<string, any>;
+    expect(row()).toMatchObject({ paid: true, payMethod: "online", riverPayment: { source: "river_mobile", status: "paid", reference: "pay_unit_1" } });
+    expect((await (await pay(paid)).json()).duplicate).toBe(true);
+    expect((await pay({ ...paid, reference: "pay_unit_2" })).status).toBe(409);
+    const refund = { ...paid, status: "refunded", refundedCentavos: 25000, refundStatus: "pending", refundId: "ref_unit_1" };
+    const r1 = await pay(refund);
+    expect(await r1.json()).toMatchObject({ duplicate: false, payment: { status: "refunded", refundStatus: "pending" } });
+    expect(row().paid).toBe(false);
+    expect((await (await pay({ ...refund, refundStatus: "succeeded" })).json()).payment.refundStatus).toBe("succeeded");
+    expect((await (await pay(refund)).json()).duplicate).toBe(true);
+    expect((await pay(paid, key())).status).toBe(200);
+    expect(row().riverPayment.status).toBe("refunded");
+    expect((await paymentRoute(req("POST", "/api/river/v1/orders/nope-123/payment", paid, key()), p({ id: "nope-123" }))).status).toBe(404);
   });
 });
