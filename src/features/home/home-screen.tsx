@@ -120,8 +120,7 @@ export function HomeScreen() {
   const remit = useRemit(shops.viewingAll || !shops.enabled ? "all" : shops.scopeId ?? "all");
   // Owner screens show the owner's share only (v1.0.26): `total` is the full price incl. the barbers' part.
   const toClaim = remit.data ? (remit.data.ownerTotal ?? remit.data.total) : 0;
-  const unpaid = rows.filter((row) => !row.paid && row.status !== "declined").reduce((sum, row) => sum + row.price, 0);
-  const todaySales = salesReport(split, unpaid, "today");
+  const todaySales = salesReport(split, 0, "today");
   const aside = !ready ? "" : fresh.length ? `${fresh.length} new` : "Live";
   const { user } = useSession();
   const salesLoading = Boolean(user) && deepToday === null;

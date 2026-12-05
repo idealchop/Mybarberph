@@ -151,7 +151,7 @@ export function salesReport(rows: ChairRequest[], _unpaidInRange: number, range:
 
   for (const extra of extras) {
     add(services, extra.serviceName || "Service", 1, extra.price);
-    add(payments, extra.paid ? PAY_LABEL[payBucket(extra)] : "Still unpaid", 1, extra.price);
+    add(payments, PAY_LABEL[payBucket(extra)], 1, extra.price);
     add(channels, extra.channel === "online" ? "Online" : "Walk-in", 1, extra.price);
     const chair = extra.seatLabel || extra.chairLabel;
     if (chair) add(byChair, chair, 1, extra.price);

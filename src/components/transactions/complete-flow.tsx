@@ -82,12 +82,11 @@ function CompletePaymentSheet({ row, onClose, onDone }: { row: ChairRequest; onC
   const menuTotal = Math.round((menu.filter((m) => names.includes(m.name)).reduce((s, m) => s + (m.price ?? 0), 0) || (haircut.price ?? 0)) * 100);
   const base = barber ? lockedAmount(row, menu) : row.price || menuTotal;
   const [adjust, setAdjust] = useState(false);
-  const [paid, setPaid] = useState(true);
+  const isPaid = true;
   // Customer chose Online (shop QR) when booking: default the collection to GCash (the e-wallet bucket), not cash.
   const prefersQr = isOnlineChoice(row.payPref);
   const [m, setM] = useState<"cash" | "gcash">(prefersQr ? "gcash" : "cash");
   const method = adjust ? m : prefersQr ? "gcash" : "cash";
-  const isPaid = barber ? true : adjust ? paid : true;
   const [amount, setAmount] = useState(String(base / 100));
   const [busy, setBusy] = useState(false);
   // Tip (Jimboy, 2026-10-21): one-tap ₱20 / ₱50 / ₱100 or a custom amount. 100% the barber's, saved on the visit.
@@ -108,8 +107,8 @@ function CompletePaymentSheet({ row, onClose, onDone }: { row: ChairRequest; onC
   };
   const adjustLabel = barber ? (adjust ? "Use default" : "Update information") : adjust ? "Use default" : "Adjust";
   const hint = adjust
-    ? (isPaid ? `Saved as paid by ${method === "gcash" ? "GCash" : "cash"}.${method === "cash" ? " Cash counts toward the barber’s remit." : ""}` : "Saved as not paid. Mark it paid later in the order details.")
-    : barber ? "Paid in cash by default at the shop’s menu price. Tap Update information to switch to GCash." : "Paid in cash by default. Tap Adjust to change the amount, mark it not paid, or switch to GCash.";
+    ? `Saved as paid by ${method === "gcash" ? "GCash" : "cash"}.${method === "cash" ? " Cash counts toward the barber’s remit." : ""}`
+    : barber ? "Paid in cash by default at the shop’s menu price. Tap Update information to switch to GCash." : "Paid in cash by default. Tap Adjust to change the amount or switch to GCash.";
   return (
     <div className="fixed inset-0 z-[85] flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-labelledby="pay-title">
       <button type="button" className="absolute inset-0 bg-ink/45" aria-label="Dismiss" onClick={onClose} />
@@ -120,19 +119,15 @@ function CompletePaymentSheet({ row, onClose, onDone }: { row: ChairRequest; onC
         <div className="mt-3 flex items-end justify-between gap-3">
           <div>
             <h2 id="pay-title" className="text-[34px] font-extrabold leading-none tracking-[-0.03em] tabular-nums">{peso(onlinePaid ? row.price : cents)}</h2>
-            <p className="mt-1.5 text-[13.5px] font-bold">{onlinePaid ? "Already paid online" : isPaid ? `Paid · ${method === "gcash" ? "GCash" : "Cash"}` : "Not paid yet"}{tipCents ? <span className="text-muted"> · + {peso(tipCents)} tip</span> : null}</p>
+            <p className="mt-1.5 text-[13.5px] font-bold">{onlinePaid ? "Already paid online" : `Paid · ${method === "gcash" ? "GCash" : "Cash"}`}{tipCents ? <span className="text-muted"> · + {peso(tipCents)} tip</span> : null}</p>
           </div>
           {onlinePaid || barber ? null : <button type="button" onClick={() => setAdjust(!adjust)} className="text-[13px] font-bold underline decoration-grey-300 underline-offset-[3px]">{adjustLabel}</button>}
         </div>
         {adjust && !onlinePaid ? (
           <div className="mt-3">
             {barber ? null : <Input label="Amount (₱)" inputMode="decimal" value={amount} autoFocus onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ""))} />}
-            <p className={`${barber ? "" : "mt-3 "}text-[12px] font-bold text-muted`}>Payment</p>
-            {barber ? null : <Seg label="Payment status" value={paid ? "paid" : "unpaid"} onChange={(v) => setPaid(v === "paid")} options={[["paid", "Paid"], ["unpaid", "Not paid"]]} />}
-            {isPaid ? <>
-              <p className="mt-3 text-[12px] font-bold text-muted">Method</p>
-              <Seg label="Payment method" value={m} onChange={(v) => setM(v as "cash" | "gcash")} options={[["cash", "Cash"], ["gcash", "GCash"]]} />
-            </> : null}
+            <p className={`${barber ? "" : "mt-3 "}text-[12px] font-bold text-muted`}>Method</p>
+            <Seg label="Payment method" value={m} onChange={(v) => setM(v as "cash" | "gcash")} options={[["cash", "Cash"], ["gcash", "GCash"]]} />
           </div>
         ) : null}
         {!onlinePaid && isPaid && method === "gcash" && qr ? <div className="mt-3"><PayQr url={qr} shopName={profile.name} /></div> : null}
@@ -175,7 +170,7 @@ function CompletedToast({ row, onClose, onDetails }: { row: ChairRequest; onClos
   const close = useRef(onClose);
   useEffect(() => { close.current = onClose; }, [onClose]);
   useEffect(() => { const t = window.setTimeout(() => close.current(), 3200); return () => window.clearTimeout(t); }, []);
-  const pay = !row.paid ? "Not paid yet" : row.payMethod === "online" ? "Paid online" : payMethodLabel(row);
+  const pay = row.payMethod === "online" ? "Paid online" : payMethodLabel(row) || "Cash";
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-0 z-[86] flex justify-center px-4 pb-[calc(env(safe-area-inset-bottom)+16px)]" role="status" aria-live="polite">
       <div className="pointer-events-auto w-full max-w-[420px] overflow-hidden rounded-[22px] bg-ink text-on-ink shadow-card">

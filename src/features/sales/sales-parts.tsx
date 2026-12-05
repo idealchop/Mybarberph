@@ -34,8 +34,8 @@ function Initial(_p: { name: string }) {
   return <span aria-hidden className="inline-flex size-10 flex-none items-center justify-center rounded-full bg-grey-100 text-muted"><UserRound size={20} aria-hidden /></span>;
 }
 
-/** Collected + Uncollected, balanced: same height, value on top, detail below. */
-export function CollectionCards({ collected, split, shopShare, unpaid, className }: { collected: number; split: PaySplit; shopShare?: number | null; unpaid: number; className?: string }) {
+/** Collected payments: Cash, GCash, and Online. */
+export function CollectionCards({ collected, split, shopShare, className }: { collected: number; split: PaySplit; shopShare?: number | null; className?: string }) {
   const parts = splitParts(split);
   return (
     <div className={cn("grid grid-cols-2 gap-3", className)}>
@@ -46,14 +46,6 @@ export function CollectionCards({ collected, split, shopShare, unpaid, className
           {parts.length ? parts.map((p) => <span key={p.key} className="flex justify-between gap-2"><span>{p.label}</span><b className="tabular-nums text-ink">{peso(p.value)}</b></span>) : <span>No payments yet</span>}
         </span>
         {shopShare != null ? <span className="mt-auto flex justify-between gap-2 border-t border-line pt-2 text-[12.5px] font-semibold text-muted"><span>Your share</span><b className="tabular-nums text-ink">{peso(shopShare)}</b></span> : null}
-      </section>
-      <section aria-label="Uncollected" className="flex flex-col rounded-card bg-surface px-4 py-3.5 shadow-card">
-        <span className="text-[12.5px] font-semibold text-muted">Uncollected</span>
-        <b className={cn("mt-0.5 text-[24px] font-extrabold leading-tight tracking-[-0.03em] tabular-nums", !unpaid && "text-muted")}>{peso(unpaid)}</b>
-        <span className="mt-auto flex items-center gap-2 pt-3">
-          <span aria-hidden className={cn("inline-flex size-7 items-center justify-center rounded-full", unpaid ? "bg-[#FFF4D6] text-[#8A5A00]" : "bg-[#E7F6EC] text-[#0B7A3E]")}>{unpaid ? "!" : <Check size={14} strokeWidth={3} />}</span>
-          <span className="text-[12.5px] font-semibold text-muted">{unpaid ? "Still unpaid" : "All paid"}</span>
-        </span>
       </section>
     </div>
   );

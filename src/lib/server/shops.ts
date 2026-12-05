@@ -336,11 +336,18 @@ export async function putBooking(shopId: string, row: Partial<ChairRequest>, bar
     // Server time decides the day; a client can't backdate a walk-in around the limit.
     clean.createdAt = Date.now();
     const shop = await getShopDoc();
-    // Walk-ins start unpaid at the menu price; payment is confirmed when the cut is completed.
-    clean.paid = false;
+    // A walk-in is paid at the shop. Cash unless this save already says GCash. The first sync must not clear that.
+    clean.paid = true;
+    clean.payWhere = "shop";
+    if (clean.payMethod !== "gcash") clean.payMethod = "cash";
     if (!clean.price && shop) clean.price = menuFor(shop, clean.locationId).find((m) => m.id === (clean.serviceId || "haircut"))?.price ?? 0;
     const limit = walkInLimit(entitledPlan(shop ? effectivePlan(shop) : "partner"));
     if (Number.isFinite(limit) && (await walkInsToday(shopId, clean.locationId)) >= limit) throw new WalkInLimitError(WALKIN_LIMIT_MESSAGE);
+  }
+  if (clean.channel === "walk-in" && clean.source !== MANUAL_SOURCE) {
+    clean.paid = true;
+    clean.payWhere = "shop";
+    if (clean.payMethod !== "gcash") clean.payMethod = "cash";
   }
   // An owner can record an online booking as paid at the shop (cash/GCash); that makes it a shop payment.
   if (clean.payWhere === "online" && clean.paid && !prev?.paid) {

@@ -66,10 +66,10 @@ export function seatOwnerWalkIn(booking: ChairRequest, ownerName = "Owner"): str
   return "Owner";
 }
 
-/** Adds a walk-in and sits them in this chair. Returns the chair, or null when it is taken. */
-export function seatWalkInOnChair(booking: ChairRequest, chairLabel: string, locationId?: string): string | null {
+/** Adds a walk-in and sits them in this chair. Returns the chair, or null when it is taken. `force` starts anyway (the open-chair tap). */
+export function seatWalkInOnChair(booking: ChairRequest, chairLabel: string, locationId?: string, force = false): string | null {
   const loc = locationId || locationForNew(booking);
-  if (usedChairs(loc).has(chairLabel)) return null;
+  if (!force && usedChairs(loc).has(chairLabel)) return null;
   // One save: the walk-in is created already in the chair (two quick saves could land out of order).
   const at = Date.now();
   addWalkIn({ ...booking, locationId: loc, status: "in_chair", chairLabel, seatLabel: chairLabel, startedAt: at, ...barberOf(chairLabel, loc) });
@@ -140,9 +140,12 @@ export function markDone(id: string, pay?: DonePayment) {
   patchRequest(id, {
     status: "done",
     ...(pay?.tip ? { tip: pay.tip } : {}),
-    ...(onlinePaid || !pay ? { paid: Boolean(row?.paid) } : pay.paid
-      ? { price: pay.price, paid: true, payMethod: pay.method, payWhere: "shop" as const }
-      : { price: pay.price, paid: false, payMethod: undefined }),
+    ...(onlinePaid ? { paid: true as const } : {
+      price: pay?.price ?? row?.price,
+      paid: true as const,
+      payMethod: pay?.method ?? (row?.payMethod === "gcash" ? "gcash" as const : "cash" as const),
+      payWhere: "shop" as const,
+    }),
     completedAt: Date.now(),
     seatLabel: row?.seatLabel || row?.chairLabel,
     chairLabel: undefined,

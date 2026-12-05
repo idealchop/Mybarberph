@@ -220,7 +220,7 @@ export function DoneRow({ row, place }: { row: ChairRequest; place?: string }) {
         </span>
         <span className="flex-none text-right leading-tight">
           <b className="block text-[15px] tabular-nums">{peso(row.price || 0)}</b>
-          <small className={`text-[11.5px] font-semibold ${row.paid ? "text-muted" : "text-[#B45309]"}`}>{row.paid ? payLabel(row).replace("Paid · ", "") : "Unpaid"}</small>
+          <small className="text-[11.5px] font-semibold text-muted">{payLabel(row).replace("Paid · ", "").replace("Paid online", "Online")}</small>
         </span>
         <ChevronRight size={16} strokeWidth={2} className="flex-none text-subtle" aria-hidden />
       </button>

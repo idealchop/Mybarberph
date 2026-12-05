@@ -65,7 +65,8 @@ export function WalkInScreen() {
     price: Math.round(menuTotal * 100),
     slotLabel: "Now",
     payWhere: "shop" as const,
-    paid: false,
+    paid: true,
+    payMethod: "cash" as const,
     createdAt: now,
     updatedAt: now,
   });

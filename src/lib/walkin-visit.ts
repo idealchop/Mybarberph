@@ -23,7 +23,8 @@ export function newWalkIn(o: { shopId: string; ref: string; haircut: Svc; at: nu
     price: centavos(o.haircut.price),
     slotLabel: "Now",
     payWhere: "shop",
-    paid: false,
+    paid: true,
+    payMethod: "cash",
     createdAt: o.at,
     updatedAt: o.at,
   } as ChairRequest;

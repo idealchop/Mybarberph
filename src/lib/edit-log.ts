@@ -1,7 +1,7 @@
 import type { ChairRequest } from "@/lib/booking-types";
 
 const pesoText = (c?: number) => `₱${((c || 0) / 100).toLocaleString("en-PH", { maximumFractionDigits: 2 })}`;
-const payText = (b: Partial<ChairRequest>) => (!b.paid ? "not paid" : b.payMethod === "gcash" ? "GCash" : b.payMethod === "online" ? "online" : "cash");
+const payText = (b: Partial<ChairRequest>) => (b.payMethod === "gcash" ? "GCash" : b.payMethod === "online" ? "online" : "cash");
 
 /** Human lines for the details that changed between two saves of the same visit ("Name: Walk-in → Jay"). */
 export function editChanges(a: Partial<ChairRequest>, b: Partial<ChairRequest>): string[] {
@@ -23,6 +23,6 @@ export function editChanges(a: Partial<ChairRequest>, b: Partial<ChairRequest>):
 /** Activity line for an owner delete: what was removed (for the shop log). */
 export function deleteSummary(b: Partial<ChairRequest>): string {
   const amount = pesoText(b.price);
-  const bits = [b.serviceName, amount, b.barberName, b.paid ? "paid" : "unpaid"].filter(Boolean).join(" · ");
+  const bits = [b.serviceName, amount, b.barberName, "paid"].filter(Boolean).join(" · ");
   return `Owner deleted ${b.ref} (${b.customerLabel || b.contact || "customer"}) — ${bits}`;
 }

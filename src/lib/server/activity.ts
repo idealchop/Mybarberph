@@ -31,7 +31,7 @@ export async function logActivity(shopId: string, e: Omit<ActivityEntry, "at"> &
 }
 
 const who = (b: Partial<ChairRequest>) => b.customerLabel || b.contact || "a customer";
-const pay = (b: Partial<ChairRequest>) => (!b.paid ? "not paid" : b.payMethod === "gcash" ? "GCash" : b.payMethod === "online" ? "paid online" : "cash");
+const pay = (b: Partial<ChairRequest>) => (b.payMethod === "gcash" ? "GCash" : b.payMethod === "online" ? "paid online" : "cash");
 
 /** Derives entries from a booking write (prev → next). */
 export async function bookingActivity(shopId: string, prev: ChairRequest | undefined, next: ChairRequest, actor: Actor) {

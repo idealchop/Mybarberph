@@ -3,10 +3,9 @@ import { ServicePicker } from "@/components/common/service-picker";
 import { HOME_LOCATION_ID } from "@/lib/shop-locations";
 import { Avatar, Badge, Card, CardHeader, StatusDot } from "@river-apps/ui";
 import { Button } from "@/components/common/button";
-import { ArrowLeft, Banknote, CircleDashed, HandCoins, History, Lock, Pencil, Phone, Scissors, Smartphone, StickyNote, Trash2, User, X } from "lucide-react";
+import { ArrowLeft, Banknote, HandCoins, History, Lock, Pencil, Phone, Scissors, Smartphone, StickyNote, Trash2, User, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { patchRequest, statusLabel, useChairRequests, type ChairRequest } from "@/lib/chair-bookings";
-import { payMethodLabel } from "@/lib/pay-split";
 import { peso } from "@/lib/format";
 import { useShopMenu } from "@/lib/shop-services";
 import { removeBooking, useCloud } from "@/lib/cloud";
@@ -15,9 +14,9 @@ import { lockedAmount } from "@/lib/menu-amount";
 const when = (ms?: number) => ms ? new Date(ms).toLocaleString("en-US", { timeZone: "Asia/Manila", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
 
 export function payLabel(row: ChairRequest) {
-  if (!row.paid) return row.payWhere === "online" ? "Pay online" : "Unpaid";
-  // Stored method only; a paid visit with no saved method shows "Other".
-  return `Paid · ${payMethodLabel(row)}`;
+  if (row.payMethod === "online" || (row.payWhere === "online" && row.payMethod !== "cash" && row.payMethod !== "gcash")) return "Paid online";
+  if (row.payMethod === "gcash") return "GCash";
+  return "Cash";
 }
 
 const isOnlinePaid = (row: ChairRequest) => Boolean(row.paid) && (row.payMethod === "online" || (!row.payMethod && row.payWhere === "online"));
@@ -100,15 +99,14 @@ export function TransactionSheet({ row: initial, onClose, barber = false, locked
               {row.paid ? (
                 <>
                   <p className="mt-2 text-[14px] font-medium text-muted">Paid {peso(row.price ?? 0)}{onlinePaid ? " online" : ""}{row.tip ? ` + ${peso(row.tip)} tip for the barber` : ""}. Thank you!</p>
-                  {onlinePaid || readOnly || onLink ? null : <Button data-auth="action" variant="secondary" size="md" fullWidth className="mt-3" onClick={() => setPay({ paid: false, payMethod: undefined })}>Mark unpaid</Button>}
                 </>
               ) : (
                 <>
-                  <p className="mt-2 text-[14px] font-medium text-muted">Amount due <b className="text-ink">{peso(row.price ?? 0)}</b></p>
-                  {readOnly || (row.payWhere === "online" && row.status !== "done") ? null : (
+                  <p className="mt-2 text-[14px] font-medium text-muted">Paid {peso(row.price ?? 0)} in cash.</p>
+                  {readOnly ? null : (
                     <div className="mt-3 grid grid-cols-2 gap-2">
-                      <Button data-auth="action" variant="secondary" size="md" onClick={() => setPay({ paid: true, payMethod: "cash", payWhere: "shop" })}>Paid cash</Button>
-                      <Button data-auth="action" variant="secondary" size="md" onClick={() => setPay({ paid: true, payMethod: "gcash", payWhere: "shop" })}>Paid GCash</Button>
+                      <Button data-auth="action" variant="secondary" size="md" onClick={() => setPay({ paid: true, payMethod: "cash", payWhere: "shop" })}>Cash</Button>
+                      <Button data-auth="action" variant="secondary" size="md" onClick={() => setPay({ paid: true, payMethod: "gcash", payWhere: "shop" })}>GCash</Button>
                     </div>
                   )}
                 </>
@@ -183,7 +181,6 @@ function EditForm({ row, onDone }: { row: ChairRequest; onDone: () => void }) {
   const [phone, setPhone] = useState(row.contact);
   const [service, setService] = useState(row.serviceName);
   const [price, setPrice] = useState(row.price ? String(row.price / 100) : "");
-  const [paid, setPaid] = useState(barber ? true : Boolean(row.paid));
   const [method, setMethod] = useState<"cash" | "gcash">(row.payMethod === "gcash" ? "gcash" : "cash");
   const [notes, setNotes] = useState(row.notes ?? "");
   const [tip, setTip] = useState(row.tip ? String(row.tip / 100) : "");
@@ -193,12 +190,11 @@ function EditForm({ row, onDone }: { row: ChairRequest; onDone: () => void }) {
     const cents = locked ?? (Math.max(0, Math.round(Number(price.replace(/[^\d.]/g, "")) * 100) || 0));
     patchRequest(row.id, {
       customerLabel: name.trim(), contact: phone.trim(), serviceName: service.trim() || row.serviceName, price: cents, notes: notes.trim() || undefined, tip: Math.max(0, Math.round(Number(tip) * 100) || 0),
-      ...(onlinePaid ? {} : paid ? { paid: true, payMethod: method, payWhere: "shop" as const } : { paid: false, payMethod: undefined }),
+      ...(onlinePaid ? {} : { paid: true, payMethod: method, payWhere: "shop" as const }),
     }, row);
     onDone();
   };
-  const pay: "unpaid" | "cash" | "gcash" = !paid ? "unpaid" : method;
-  const setPayChoice = (v: "unpaid" | "cash" | "gcash") => { if (v === "unpaid") setPaid(false); else { setPaid(true); setMethod(v); } };
+  const pay: "cash" | "gcash" = method;
   const field = "h-11 w-full min-w-0 bg-transparent text-[15px] font-semibold outline-none placeholder:font-medium placeholder:text-muted";
   const row_ = "flex items-center gap-3 px-3.5";
   const icon = "flex-none text-muted";
@@ -239,9 +235,9 @@ function EditForm({ row, onDone }: { row: ChairRequest; onDone: () => void }) {
 
       <p className={`${label} mt-4`}>Payment</p>
       {onlinePaid ? <p className="rounded-[16px] bg-surface px-3.5 py-3 text-[13.5px] font-semibold text-muted shadow-card">Paid online. Payment can’t be changed here.</p> : (
-        <div role="radiogroup" aria-label="Payment" className={barber ? "grid grid-cols-2 gap-2" : "grid grid-cols-3 gap-2"}>
-          {(barber ? [["cash", "Cash", Banknote], ["gcash", "GCash", Smartphone]] : [["cash", "Cash", Banknote], ["gcash", "GCash", Smartphone], ["unpaid", "Unpaid", CircleDashed]] as const).map(([v, t, I]) => (
-            <button key={v} type="button" role="radio" aria-checked={pay === v} onClick={() => setPayChoice(v)}
+        <div role="radiogroup" aria-label="Payment" className="grid grid-cols-2 gap-2">
+          {([["cash", "Cash", Banknote], ["gcash", "GCash", Smartphone]] as const).map(([v, t, I]) => (
+            <button key={v} type="button" role="radio" aria-checked={pay === v} onClick={() => setMethod(v)}
               className={`flex h-[60px] flex-col items-center justify-center gap-1 rounded-[16px] text-[13px] font-bold transition ${pay === v ? "bg-ink text-on-ink" : "bg-surface text-ink-2 shadow-card"}`}>
               <I size={18} strokeWidth={2} aria-hidden />{t}
             </button>

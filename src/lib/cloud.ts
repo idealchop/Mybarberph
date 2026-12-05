@@ -157,7 +157,12 @@ function openQueue() {
   wireQueue();
 }
 function publishQueue() { set({ queued: queue?.ids() ?? [] }); }
-/** Server rows with this phone's waiting saves on top (they are newer), so a reload never hides them. */
+/** Server rows, plus a customer this phone just started that the server has not answered for yet. */
+function keepInflight(rows: ChairRequest[]) {
+  const ids = new Set(rows.map((b) => b.id));
+  const extra = snap.bookings.filter((b) => inflight.has(b.id) && !ids.has(b.id));
+  return extra.length ? [...extra, ...rows].sort((a, b) => b.createdAt - a.createdAt) : rows;
+}
 function withQueued(rows: ChairRequest[]) {
   const q = queue?.list() ?? [];
   if (!q.length) return rows;
@@ -233,7 +238,7 @@ async function load(quiet = false) {
     set({
       ready: true, loading: false, error: null, linkFailure: null, mode: mode.kind,
       barberToken: mode.kind === "barber" ? mode.token : null,
-      ...data, bookings: withQueued(data.bookings),
+      ...data, bookings: keepInflight(withQueued(data.bookings)),
     });
     const saved: Cached = { ...data, rev: typeof d.rev === "number" && d.rev > 0 ? d.rev : 0, savedAt: Date.now() };
     if (mode.kind === "owner" && uid) writeCache(uid, saved);
@@ -441,7 +446,11 @@ function sendBooking(row: ChairRequest) {
   void track(api(`${base()}/bookings/${encodeURIComponent(row.id)}`, { method: "PUT", body: JSON.stringify({ booking: row }) }))
     .then((res: { booking?: ChairRequest }) => {
       // The server's copy wins (price filled in, out-of-order write refused, barber stamped).
-      if (!slot.next && res?.booking) set({ bookings: snap.bookings.map((b) => (b.id === row.id ? res.booking! : b)) });
+      if (!slot.next && res?.booking) {
+        const saved = res.booking;
+        const has = snap.bookings.some((b) => b.id === saved.id);
+        set({ bookings: has ? snap.bookings.map((b) => (b.id === saved.id ? saved : b)) : [saved, ...snap.bookings].sort((a, b) => b.createdAt - a.createdAt) });
+      }
     })
     .catch((e: Error & { status?: number }) => {
       // v1.0.38: no network: keep it on this phone (latest copy) and send it later, in order.
@@ -464,7 +473,7 @@ function refused(row: ChairRequest, e: Error & { status?: number }) {
       }
       // Barber link: the server only lets a barber work their own visits. If another barber took this one first,
       // drop it here and let the screen say so; the next poll shows the server's view.
-      if (e.status === 404 && mode?.kind === "barber") {
+      if (e.status === 404 && mode?.kind === "barber" && !row.id.startsWith("wk-")) {
         set({ bookings: snap.bookings.filter((b) => b.id !== row.id) });
         if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("barbers-booking-gone", { detail: "Another barber already has this customer." }));
       }

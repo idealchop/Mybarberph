@@ -95,7 +95,6 @@ export function SalesDetailScreen() {
             {"remit" in stats ? <StatCard className="col-span-2 pb-3" label="Remit (cash collected)" value={peso((stats as { remit: number }).remit)} caption={remit.data ? (toClaim ? `${peso(toClaim)} still to claim` : "All claimed by owner") : undefined} /> : null}
             {busy ? <StatCard className="pb-3" label="Busy time" value={`${Math.floor(busy / 60)}h ${busy % 60}m`} /> : null}
             {util != null ? <StatCard className="pb-3" label="Utilization" value={`${util}%`} caption="of 10-h days" /> : null}
-            {"unpaid" in stats && stats.unpaid ? <StatCard className="col-span-2 pb-3" label="Unpaid" value={peso(stats.unpaid)} /> : null}
           </div>
           <SalesChartCard className="mt-3" series={series} kind={range === "today" ? "hour" : "day"} sales={stats.sales} />
           {services.length ? (

@@ -140,8 +140,8 @@ function ActiveCard({
             {busy ? <span className="absolute inset-0 z-20 flex items-center justify-center bg-black/35" role="status" aria-label="Completing"><Loader2 size={32} className="animate-spin" /></span> : null}
           </div>
         ) : (
-          <button type="button" aria-label="Customer. Tap to start customer" onClick={onWalkIn} className={`${tile} transition-[transform,background-color] hover:bg-white/20 active:scale-[0.98] active:bg-white/10`}>
-            <span className="relative text-[22px] font-bold">Customer</span>
+          <button type="button" aria-label="00:00. Tap to start customer" onClick={onWalkIn} className={`${tile} touch-manipulation transition-[transform,background-color] hover:bg-white/20 active:scale-[0.98] active:bg-white/10`}>
+            <span className="relative text-[44px] font-extrabold leading-none tracking-[-0.04em] tabular-nums">00:00</span>
             <span className="relative mt-1 text-[13px] font-semibold text-on-ink-muted">tap to start customer</span>
             {/* eslint-disable-next-line @next/next/no-img-element -- decorative pre-sized local WebP */}
             <img src="/barber-hero.webp" alt="" width={340} height={326} className={art} />
@@ -219,6 +219,7 @@ export function BarberLinkScreen({ token }: { token: string }) {
   const shopsLoc = useShopLocations();
   const chair = chairPreview;
   const allowance = useWalkInAllowance(chair?.locationId || HOME_LOCATION_ID);
+  const starting = useRef(false);
   useEffect(() => {
     const on = (e: Event) => setNote((e as CustomEvent<string>).detail);
     window.addEventListener("barbers-booking-gone", on);
@@ -243,6 +244,7 @@ export function BarberLinkScreen({ token }: { token: string }) {
   // Same "whose cut" rule as the owner's Sales and Profit report (src/lib/cut-count.ts).
   const mine = (row: ChairRequest) => here(row) && cutBarberId(row, chairs) === myId;
   const current = rows.find((row) => row.status === "in_chair" && row.chairLabel === chair.label && here(row));
+  if (current) starting.current = false;
   const waiting = rows
     .filter((row) => here(row) && !row.home && (row.status === "requested" || row.status === "accepted") && !row.chairLabel)
     .sort((a, b) => a.createdAt - b.createdAt);
@@ -340,16 +342,17 @@ export function BarberLinkScreen({ token }: { token: string }) {
         haircut={haircut}
         treatments={treatments}
         onWalkIn={() => {
-          if (current) {
-            setNote("Finish your current haircut first.");
+          if (starting.current || current) {
+            if (current) setNote("Finish your current haircut first.");
             return;
           }
           if (allowance.atLimit) { setNote(barberText(allowance.message)); return; }
-          // v1.0.31 (Jimboy): no picker or Accept step. The walk-in is created already in the chair with the
-          // shop's Haircut and price, and the timer starts at once. More services are added from the card.
+          // Start on this phone first. The save goes out in the background, including when the network is slow or down.
+          starting.current = true;
           const at = Date.now();
-          const sat = seatWalkInOnChair(newWalkIn({ shopId: cloud.shopId ?? "", ref: refCode(), haircut, at }), chair.label, placeId);
-          setNote(sat ? "" : "You already have a customer.");
+          const sat = seatWalkInOnChair(newWalkIn({ shopId: cloud.shopId ?? "", ref: refCode(), haircut, at }), chair.label, placeId, true);
+          if (!sat) starting.current = false;
+          setNote(sat ? "" : "Couldn't start. Tap again.");
           setScanning(false);
         }}
         onScan={() => {

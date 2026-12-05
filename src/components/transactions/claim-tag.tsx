@@ -4,7 +4,7 @@ import type { ChairRequest } from "@/lib/booking-types";
 
 /** Paid cash with an amount: the money the barber hands over and the owner claims. */
 export const isCashCut = (r: ChairRequest) => Boolean(r.paid) && (r.payMethod ?? "cash") === "cash" && (r.price || 0) > 0;
-export const payText = (r: ChairRequest) => (!r.paid ? "Unpaid" : r.payMethod === "gcash" ? "GCash" : r.payMethod === "online" ? "Online" : "Cash");
+export const payText = (r: ChairRequest) => (r.payMethod === "gcash" ? "GCash" : r.payMethod === "online" ? "Online" : "Cash");
 
 /** Claim state of a day: "claimed" when every paid cut (cash and GCash, v1.0.25) is claimed, "open" when some is not, null when none. */
 export function dayClaimState(rows: ChairRequest[], claimed: (id: string) => boolean): "claimed" | "open" | null {
