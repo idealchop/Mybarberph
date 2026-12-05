@@ -406,7 +406,10 @@ export async function deleteBooking(shopId: string, id: string) {
   const prev = (await ref.get()).data() as ChairRequest | undefined;
   await ref.delete();
   await bumpQueueRev(shopId);
-  if (prev) await (await import("./activity")).logActivity(shopId, { type: "booking_deleted", actor: OWNER, locationId: prev.locationId || "home", ref: prev.ref, text: deleteSummary(prev) });
+  if (prev) {
+    await (await import("./remit")).dropDeletedVisit(shopId, prev);
+    await (await import("./activity")).logActivity(shopId, { type: "booking_deleted", actor: OWNER, locationId: prev.locationId || "home", ref: prev.ref, text: deleteSummary(prev) });
+  }
 }
 
 export async function findBookingByRef(shopId: string, ref: string) {
@@ -523,9 +526,28 @@ export async function setBarberName(shopId: string, chairId: string, name: strin
   return clean;
 }
 
-/** The ONLY fields a barber may change on their own link (v1.0.27). Share %, Active, location, services stay owner-only. */
-export const BARBER_SELF_FIELDS = ["barberName", "photoUrl", "phone", "email"] as const;
+/** The ONLY fields a barber may change on their own link. Share %, Active and the menu stay owner-only. Location is one of the shop's places. */
+export const BARBER_SELF_FIELDS = ["barberName", "photoUrl", "phone", "email", "locationId"] as const;
 export type BarberSelfPatch = Partial<Record<(typeof BARBER_SELF_FIELDS)[number], string>>;
+
+/** A barber sent a value the shop does not allow. The route answers 400. */
+export class BarberInputError extends Error {}
+
+type SelfChair = { id: string; barberId?: string; barberName?: string; locationId?: string; number?: number } & Record<string, unknown>;
+
+/** Shop places a barber may move to. The first shop (`home`) is always allowed. Other ids only when multiple shops are on. */
+function shopLocationIds(raw: string | undefined): { ids: Set<string>; name: (id: string) => string } {
+  const names = new Map<string, string>([["home", "Main"]]);
+  try {
+    const parsed = JSON.parse(raw || "{}") as { enabled?: boolean; branches?: { id?: string; name?: string }[] };
+    if (parsed.enabled && Array.isArray(parsed.branches)) {
+      for (const b of parsed.branches) {
+        if (b?.id && typeof b.id === "string") names.set(b.id, (b.name || b.id).trim() || b.id);
+      }
+    }
+  } catch { /* home only */ }
+  return { ids: new Set(names.keys()), name: (id) => names.get(id) || id };
+}
 
 /** Validates a barber's self-edit. Unknown or owner-only keys are an error (never silently dropped). */
 export function cleanBarberSelf(body: unknown): BarberSelfPatch {
@@ -536,6 +558,11 @@ export function cleanBarberSelf(body: unknown): BarberSelfPatch {
   if ("barberName" in b) { const v = str(b.barberName, 60).trim(); if (!v || v.length > 40) throw new Error("Enter a name (up to 40 letters)"); out.barberName = v; }
   if ("phone" in b) { const v = str(b.phone, 40).trim(); if (v && !/^\+?[0-9 ()-]{7,20}$/.test(v)) throw new Error("Enter a valid mobile number"); out.phone = v; }
   if ("email" in b) { const v = str(b.email, 120).trim(); if (v && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) throw new Error("Enter a valid email"); out.email = v; }
+  if ("locationId" in b) {
+    const v = str(b.locationId, 48).trim();
+    if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,40}$/.test(v)) throw new Error("Pick one of the shop's locations");
+    out.locationId = v;
+  }
   if ("photoUrl" in b) {
     const v = typeof b.photoUrl === "string" ? b.photoUrl : "";
     if (v && (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v) || v.length > 400_000)) throw new Error("Use a JPG, PNG or WebP photo under 300 KB");
@@ -545,22 +572,52 @@ export function cleanBarberSelf(body: unknown): BarberSelfPatch {
   return out;
 }
 
-/** A barber updates their own details on their link: every chair of that barber (same barberId) gets the change, nothing else. */
+/** A barber updates their own details on their link. Name, photo, mobile and email copy to every chair of that barber. Location moves only this link's chair. */
 export async function updateBarberSelf(shopId: string, chairId: string, patch: BarberSelfPatch) {
   const ref = shopRef(shopId).collection("private").doc(STATE_KEYS["barbers.shop-chairs"] as string);
-  let who = "", before = "";
+  const places = patch.locationId ? shopLocationIds((await loadState(shopId, ["barbers.shop-locations"]))["barbers.shop-locations"]) : null;
+  if (patch.locationId && places && !places.ids.has(patch.locationId)) throw new BarberInputError("Pick one of the shop's locations");
+  if (patch.locationId) {
+    const preview = JSON.parse(((await ref.get()).data()?.json as string | undefined) ?? "[]") as SelfChair[];
+    const me = preview.find((c) => c.id === chairId);
+    if (me && patch.locationId !== (me.locationId || "home")) {
+      const own = await ownBarberRows(shopRef(shopId).collection("bookings"), me.barberId || me.id);
+      if (own.docs.some((d) => (d.data() as { status?: string }).status === "in_chair")) throw new BarberInputError("Finish the current haircut before moving.");
+    }
+  }
+  let who = "", before = "", movedTo = "";
   await db().runTransaction(async (tx) => {
     const snap = await tx.get(ref);
-    const chairs = JSON.parse(((snap.data()?.json as string | undefined) ?? "[]")) as ({ id: string; barberId?: string; barberName?: string } & Record<string, unknown>)[];
+    const chairs = JSON.parse(((snap.data()?.json as string | undefined) ?? "[]")) as SelfChair[];
     const me = chairs.find((c) => c.id === chairId);
     if (!me) throw new Error("Chair not found");
     const bid = me.barberId || me.id; before = me.barberName || "";
-    const next = chairs.map((c) => ((c.barberId || c.id) === bid ? { ...c, ...patch } : c));
+    const { locationId, ...profile } = patch;
+    const currentLoc = me.locationId || "home";
+    const moving = Boolean(locationId && locationId !== currentLoc);
+    if (moving && locationId) {
+      const name = (patch.barberName || me.barberName || "").trim().toLowerCase();
+      const taken = chairs.find((c) => c.id !== chairId && (c.barberId || c.id) !== bid && (c.locationId || "home") === locationId && (c.barberName || "").trim().toLowerCase() === name);
+      if (taken) throw new BarberInputError(`${patch.barberName || me.barberName || "This barber"} is already at that location.`);
+      const number = chairs.filter((c) => c.id !== chairId && (c.locationId || "home") === locationId).reduce((max, c) => Math.max(max, typeof c.number === "number" ? c.number : 0), 0) + 1;
+      movedTo = places?.name(locationId) || locationId;
+      const next = chairs.map((c) => {
+        if ((c.barberId || c.id) !== bid) return c;
+        if (c.id !== chairId) return { ...c, ...profile };
+        return { ...c, ...profile, locationId, number };
+      });
+      who = patch.barberName || before || "A barber";
+      tx.set(ref, { json: JSON.stringify(next), updatedAt: Date.now() });
+      return;
+    }
+    const next = chairs.map((c) => ((c.barberId || c.id) === bid ? { ...c, ...profile } : c));
     who = patch.barberName || before || "A barber";
     tx.set(ref, { json: JSON.stringify(next), updatedAt: Date.now() });
   });
-  const changed = Object.keys(patch).map((k) => ({ barberName: "name", photoUrl: "photo", phone: "mobile", email: "email" })[k as keyof BarberSelfPatch]).join(", ");
-  await (await import("./activity")).logActivity(shopId, { type: "barber_profile", actor: { name: who, role: "barber" }, text: `${who} updated their ${changed}${patch.barberName && before && before !== patch.barberName ? ` (was ${before})` : ""}` }).catch(() => undefined);
+  const labels: Record<string, string> = { barberName: "name", photoUrl: "photo", phone: "mobile", email: "email", locationId: "location" };
+  const changed = Object.keys(patch).map((k) => labels[k] || k).join(", ");
+  await (await import("./activity")).logActivity(shopId, { type: "barber_profile", actor: { name: who, role: "barber" }, text: `${who} updated their ${changed}${movedTo ? ` (now ${movedTo})` : ""}${patch.barberName && before && before !== patch.barberName ? ` (was ${before})` : ""}` }).catch(() => undefined);
+  await bumpQueueRev(shopId);
   return patch;
 }
 

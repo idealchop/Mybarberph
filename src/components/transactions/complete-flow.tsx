@@ -18,13 +18,14 @@ import { TIP_CHIPS, customerName } from "@/lib/income-split";
 
 const EVT = "barbers-complete-cut";
 
-/** Opens the "Confirm payment" popup for a cut; on confirm it's marked done and its order details open. */
-export function completeCut(row: ChairRequest) {
-  window.dispatchEvent(new CustomEvent<ChairRequest>(EVT, { detail: row }));
+/** Opens the confirm-payment sheet. `{ instant: true }` skips it: paid in cash, no tip, used by the barber's tap-to-complete. */
+export function completeCut(row: ChairRequest, opts?: { instant?: boolean }) {
+  window.dispatchEvent(new CustomEvent(EVT, { detail: { row, instant: Boolean(opts?.instant) } }));
 }
 
 export function CompleteFlowHost() {
   const [row, setRow] = useState<ChairRequest | null>(null);
+  const [instant, setInstant] = useState<ChairRequest | null>(null);
   const [details, setDetails] = useState<ChairRequest | null>(null);
   const [done, setDone] = useState<ChairRequest | null>(null);
   // Pause live CSS animations while the page is hidden (battery).
@@ -35,17 +36,39 @@ export function CompleteFlowHost() {
     return () => document.removeEventListener("visibilitychange", sync);
   }, []);
   useEffect(() => {
-    const on = (e: Event) => setRow((e as CustomEvent<ChairRequest>).detail);
+    const on = (e: Event) => {
+      const detail = (e as CustomEvent<{ row?: ChairRequest; instant?: boolean }>).detail;
+      const next = detail?.row;
+      if (!next) return;
+      if (detail.instant) { setRow(null); setInstant(next); return; }
+      setInstant(null);
+      setRow(next);
+    };
     window.addEventListener(EVT, on);
     return () => window.removeEventListener(EVT, on);
   }, []);
   return (
     <>
+      {instant ? <InstantBarberComplete key={instant.id} row={instant} onDone={(r) => { setInstant(null); setDone(r); }} /> : null}
       {row ? <CompletePaymentSheet key={row.id} row={row} onClose={() => setRow(null)} onDone={(r) => { setRow(null); setDone(r); }} /> : null}
       {done ? <CompletedToast key={done.id} row={done} onClose={() => setDone(null)} onDetails={() => { setDetails(done); setDone(null); }} /> : null}
       {details ? <TransactionSheet row={details} onClose={() => setDetails(null)} /> : null}
     </>
   );
+}
+
+function InstantBarberComplete({ row, onDone }: { row: ChairRequest; onDone: (r: ChairRequest) => void }) {
+  const { haircut, treatments } = useShopMenu(row.locationId || HOME_LOCATION_ID);
+  const done = useRef(false);
+  useEffect(() => {
+    if (done.current) return;
+    done.current = true;
+    const onlinePaid = Boolean(row.paid) && (row.payMethod === "online" || (!row.payMethod && row.payWhere === "online"));
+    const price = onlinePaid ? row.price : lockedAmount(row, [haircut, ...treatments]);
+    markDone(row.id, onlinePaid ? undefined : { price, paid: true, method: "cash" });
+    onDone({ ...row, status: "done", completedAt: Date.now(), price, paid: true, payMethod: onlinePaid ? (row.payMethod ?? "online") : "cash", tip: undefined, chairLabel: undefined, seatLabel: row.seatLabel || row.chairLabel });
+  }, [haircut, onDone, row, treatments]);
+  return null;
 }
 
 function CompletePaymentSheet({ row, onClose, onDone }: { row: ChairRequest; onClose: () => void; onDone: (r: ChairRequest) => void }) {
@@ -64,7 +87,7 @@ function CompletePaymentSheet({ row, onClose, onDone }: { row: ChairRequest; onC
   const prefersQr = isOnlineChoice(row.payPref);
   const [m, setM] = useState<"cash" | "gcash">(prefersQr ? "gcash" : "cash");
   const method = adjust ? m : prefersQr ? "gcash" : "cash";
-  const isPaid = adjust ? paid : true;
+  const isPaid = barber ? true : adjust ? paid : true;
   const [amount, setAmount] = useState(String(base / 100));
   const [busy, setBusy] = useState(false);
   // Tip (Jimboy, 2026-10-21): one-tap ₱20 / ₱50 / ₱100 or a custom amount. 100% the barber's, saved on the visit.
@@ -86,7 +109,7 @@ function CompletePaymentSheet({ row, onClose, onDone }: { row: ChairRequest; onC
   const adjustLabel = barber ? (adjust ? "Use default" : "Update information") : adjust ? "Use default" : "Adjust";
   const hint = adjust
     ? (isPaid ? `Saved as paid by ${method === "gcash" ? "GCash" : "cash"}.${method === "cash" ? " Cash counts toward the barber’s remit." : ""}` : "Saved as not paid. Mark it paid later in the order details.")
-    : barber ? "Paid in cash by default at the shop’s menu price. Tap Update information to mark it not paid or switch to GCash." : "Paid in cash by default. Tap Adjust to change the amount, mark it not paid, or switch to GCash.";
+    : barber ? "Paid in cash by default at the shop’s menu price. Tap Update information to switch to GCash." : "Paid in cash by default. Tap Adjust to change the amount, mark it not paid, or switch to GCash.";
   return (
     <div className="fixed inset-0 z-[85] flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-labelledby="pay-title">
       <button type="button" className="absolute inset-0 bg-ink/45" aria-label="Dismiss" onClick={onClose} />
@@ -105,8 +128,8 @@ function CompletePaymentSheet({ row, onClose, onDone }: { row: ChairRequest; onC
           <div className="mt-3">
             {barber ? null : <Input label="Amount (₱)" inputMode="decimal" value={amount} autoFocus onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ""))} />}
             <p className={`${barber ? "" : "mt-3 "}text-[12px] font-bold text-muted`}>Payment</p>
-            <Seg label="Payment status" value={paid ? "paid" : "unpaid"} onChange={(v) => setPaid(v === "paid")} options={[["paid", "Paid"], ["unpaid", "Not paid"]]} />
-            {paid ? <>
+            {barber ? null : <Seg label="Payment status" value={paid ? "paid" : "unpaid"} onChange={(v) => setPaid(v === "paid")} options={[["paid", "Paid"], ["unpaid", "Not paid"]]} />}
+            {isPaid ? <>
               <p className="mt-3 text-[12px] font-bold text-muted">Method</p>
               <Seg label="Payment method" value={m} onChange={(v) => setM(v as "cash" | "gcash")} options={[["cash", "Cash"], ["gcash", "GCash"]]} />
             </> : null}

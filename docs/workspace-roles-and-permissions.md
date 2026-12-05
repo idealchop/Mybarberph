@@ -23,7 +23,8 @@ Barbers.ph has no staff accounts. A shop is owned by one Firebase user; barbers 
 | Claim remit (mark cash received) | ✅ | ❌ (sees claims) | ❌ | ❌ | — |
 | Change a visit's amount | ✅ any amount | ❌ always the menu price (+ home fee) | — | — | — |
 | Confirm / turn off a barber link | ✅ 6-month "Keep {name}'s link active?"; turning the barber off (Active switch) stops the link | ❌ | — | — | — |
-| Change barber's own name | owner via chairs state | ❌ (`PUT /api/barber/:token/name` → 403 forbidden) | — | — | — |
+| Change barber's own name, photo, mobile, email | owner via chairs state | ✅ `PATCH /api/barber/:token/profile` (every chair of that barber). `PUT /api/barber/:token/name` stays 403 | — | — | — |
+| Move themself to another shop location | owner via chairs state | ✅ same PATCH, only this link's chair, and only to a location the shop already has. Blocked while a haircut is in progress. Owner's chair list updates on the next shop poll | — | — | — |
 | Upload shop photo | ✅ | ❌ | ❌ | ❌ | — |
 | Community feed (shared across shops) | read, post, like, repost, reply; delete **own** posts | ❌ | ❌ | ❌ | — |
 | Companion (AI) | ✅ when `COMPANION_ENABLED=1` | ❌ | ❌ | ❌ | weekly tips (cron) |

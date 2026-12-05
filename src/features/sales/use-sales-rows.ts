@@ -13,17 +13,48 @@ export type SalesSnap = { rows: ChairRequest[]; rev: number };
 export const BIG_WINDOW_DAYS = 10;
 /** After a big window fails (e.g. the 15 s timeout), the 30 s poll waits this long before asking again. */
 export const BIG_WINDOW_COOLDOWN_MS = 120_000;
-/** A saved revision is sent only while the saved copy is younger than this (same rule as the live snapshot). */
+/** A saved revision is sent for as long as the copy is kept, so a quiet shop does not re-read old days. */
 export const SALES_REV_MAX_AGE_MS = 6 * 3600_000;
+/** When a saved window is refreshed, only this many recent Manila days are re-read. Older days stay on the phone. */
+export const RECENT_REFRESH_DAYS = 2;
+
+export function manilaStart(now = Date.now()) {
+  const ymd = new Date(now + 8 * 3600_000).toISOString().slice(0, 10);
+  return Date.parse(`${ymd}T00:00:00+08:00`);
+}
+
+/** Revision to send: the saved copy's, whenever it has one. 0 reads the window in full. */
+export function revToSend(snap: SalesSnap | undefined, savedAt: number | null, _now = Date.now()) {
+  if (!snap || !Array.isArray(snap.rows) || !(snap.rev > 0) || !savedAt) return 0;
+  return snap.rev;
+}
+
+const rowAt = (r: { completedAt?: number; createdAt?: number }) => r.completedAt || r.createdAt || 0;
+
+/**
+ * Keep saved days older than `recentFrom`. Replace that recent slice with `fresh`.
+ * Drop saved rows that have fallen outside the original window (`windowFrom`).
+ */
+export function mergeSalesWindow<T extends { id: string; completedAt?: number; createdAt?: number }>(saved: T[], fresh: T[], recentFrom: number, windowFrom: number): T[] {
+  const freshIds = new Set(fresh.map((r) => r.id));
+  const kept = saved.filter((r) => {
+    if (freshIds.has(r.id)) return false;
+    const at = rowAt(r);
+    if (at >= recentFrom) return false;
+    return at >= windowFrom;
+  });
+  return [...fresh, ...kept];
+}
 
 /** Cache key. A single past day (Queue) has its own key and server window (v1.0.51). */
 export function salesKey(days: number, full: boolean, day?: string) {
   return day ? `sales:day:${day}:${full ? 1 : 0}` : `sales:${days}:${full ? 1 : 0}`;
 }
-export function salesUrl(days: number, full: boolean, day: string | undefined, rev: number) {
+export function salesUrl(days: number, full: boolean, day: string | undefined, rev: number, tail = false) {
   const q = new URLSearchParams(day ? { day } : { days: String(days) });
   if (full) q.set("full", "1");
   if (rev > 0) q.set("rev", String(rev));
+  if (tail) q.set("tail", "1");
   return `/api/shop/sales-rows?${q}`;
 }
 /** Auto-retry after a failed load: only small windows (a big one would re-read thousands of visits each time). */
@@ -33,11 +64,6 @@ export function shouldRetry(days: number, tries: number) {
 /** May the 30 s poll ask now? A big window that just failed waits out the cool-down. */
 export function pollAllowed(days: number, lastFailAt: number, now = Date.now()) {
   return days <= BIG_WINDOW_DAYS || !lastFailAt || now - lastFailAt >= BIG_WINDOW_COOLDOWN_MS;
-}
-/** Revision to send: the saved copy's, while it is recent; else 0 (read in full). */
-export function revToSend(snap: SalesSnap | undefined, savedAt: number | null, now = Date.now()) {
-  if (!snap || !Array.isArray(snap.rows) || !(snap.rev > 0) || !savedAt) return 0;
-  return now - savedAt >= 0 && now - savedAt < SALES_REV_MAX_AGE_MS ? snap.rev : 0;
 }
 
 let legacyDropped = false;
@@ -62,13 +88,18 @@ export function useSalesRows(days = 28, full = false, enabled = true, day?: stri
     const get = (maxAge = 0) => fetchShared<SalesSnap>(key, async () => {
       const have = cached<SalesSnap>(key);
       const rev = revToSend(have, cachedAt(key));
-      const d = (await api(salesUrl(days, full, day, rev))) as { rows?: ChairRequest[]; unchanged?: boolean; rev?: number };
+      const tail = Boolean(have?.rows?.length) && !day && days > RECENT_REFRESH_DAYS;
+      const d = (await api(salesUrl(days, full, day, rev, tail))) as { rows?: ChairRequest[]; unchanged?: boolean; rev?: number; tail?: boolean; from?: number };
       const nextRev = typeof d.rev === "number" && d.rev > 0 ? d.rev : 0;
       if (d.unchanged && have?.rows) return { rows: have.rows, rev: nextRev || have.rev };
       if (d.unchanged) {
-        // Nothing saved to keep (cleared meanwhile): read in full once.
         const f = (await api(salesUrl(days, full, day, 0))) as { rows?: ChairRequest[]; rev?: number };
         return { rows: f.rows ?? [], rev: typeof f.rev === "number" && f.rev > 0 ? f.rev : 0 };
+      }
+      if (d.tail && have?.rows) {
+        const recentFrom = typeof d.from === "number" ? d.from : manilaStart() - (RECENT_REFRESH_DAYS - 1) * 86_400_000;
+        const windowFrom = manilaStart() - (days - 1) * 86_400_000;
+        return { rows: mergeSalesWindow(have.rows, d.rows ?? [], recentFrom, windowFrom), rev: nextRev || have.rev };
       }
       return { rows: d.rows ?? [], rev: nextRev };
     }, maxAge)
@@ -89,6 +120,15 @@ export function useSalesRows(days = 28, full = false, enabled = true, day?: stri
     });
     return () => { live = false; window.clearInterval(t); };
   }, [user, key, days, full, enabled, day, span]);
+  useEffect(() => {
+    const onDrop = (e: Event) => {
+      const id = (e as CustomEvent<string>).detail;
+      if (!id) return;
+      setState((s) => (s && s.key === key ? { key, rows: s.rows.filter((r) => r.id !== id) } : s));
+    };
+    window.addEventListener("barbers-drop-sale", onDrop);
+    return () => window.removeEventListener("barbers-drop-sale", onDrop);
+  }, [key]);
   if (!enabled) return null;
   if (state?.key === key) return state.rows;
   // A new key with nothing saved yet keeps the last rows until its own load lands (same as before v1.0.51).

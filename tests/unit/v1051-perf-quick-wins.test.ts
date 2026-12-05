@@ -140,16 +140,28 @@ describe("fix 4: Activity log with no filter", () => {
 });
 
 describe("fix 5: saved copies keep the revision they were read at", () => {
-  it("a recent saved copy sends its rev; an old or rev-less copy reads in full", () => {
+  it("a recent saved copy sends its rev; an old copy still sends it so old days are not read again", () => {
     const now = 50_000_000;
     expect(savedRev({ rev: 7, savedAt: now - 1000 }, now)).toBe(7);
     expect(savedRev({ rev: 7, savedAt: now - SAVED_REV_MAX_AGE_MS }, now)).toBe(0);
     expect(savedRev({ savedAt: now }, now)).toBe(0);
     expect(savedRev(null, now)).toBe(0);
     expect(revToSend({ rows: [], rev: 4 }, now - 1000, now)).toBe(4);
-    expect(revToSend({ rows: [], rev: 4 }, now - SALES_REV_MAX_AGE_MS, now)).toBe(0);
+    expect(revToSend({ rows: [], rev: 4 }, now - SALES_REV_MAX_AGE_MS, now)).toBe(4);
     expect(revToSend(undefined, now, now)).toBe(0);
     expect(revToSend({ rows: [], rev: 0 }, now, now)).toBe(0);
+  });
+  it("a refresh keeps days older than the recent slice and replaces that slice", async () => {
+    const { mergeSalesWindow } = await import("@/features/sales/use-sales-rows");
+    const recentFrom = 1_000;
+    const windowFrom = 100;
+    const saved = [
+      { id: "old", completedAt: 200 },
+      { id: "recent", completedAt: 1_500 },
+      { id: "gone", completedAt: 50 },
+    ];
+    const fresh = [{ id: "recent", completedAt: 1_600 }, { id: "new", completedAt: 1_700 }];
+    expect(mergeSalesWindow(saved, fresh, recentFrom, windowFrom).map((r) => r.id)).toEqual(["recent", "new", "old"]);
   });
   it("sales-rows answers 'unchanged' for a saved rev with one read", async () => {
     fs.store["shops/shop-a"] = { name: "A", queueRev: 9 };

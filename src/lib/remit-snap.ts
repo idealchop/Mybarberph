@@ -106,3 +106,23 @@ export function mergeRemitSnap(snap: RemitSnap, bookings: SnapVisit[], claims: S
   const claimCursor = Math.max(snap.claimCursor, ...claims.map((c) => c.claimedAt || 0), 0);
   return { snap: { v: REMIT_SNAP_V, cursor, claimCursor, pool: nextPool, claims: claimList }, changed: true };
 }
+
+/**
+ * A deleted sale leaves To claim and any claim that listed it.
+ * `taken` is that sale's price and the owner's share, subtracted from the claim totals.
+ */
+export function forgetVisit(snap: RemitSnap, id: string, taken: { price: number; ownerShare: number } = { price: 0, ownerShare: 0 }): { snap: RemitSnap; changed: boolean } {
+  const pool = snap.pool.filter((v) => v.id !== id);
+  let changed = pool.length !== snap.pool.length;
+  const claims = snap.claims.flatMap((c) => {
+    if (!c.bookingIds?.includes(id)) return [c];
+    changed = true;
+    const bookingIds = c.bookingIds.filter((x) => x !== id);
+    const amount = Math.max(0, (c.amount || 0) - taken.price);
+    const ownerShare = c.ownerShare == null ? undefined : Math.max(0, c.ownerShare - taken.ownerShare);
+    if (!bookingIds.length && amount <= 0 && !(c.dayDeltas && Object.keys(c.dayDeltas).length)) return [];
+    return [{ ...c, bookingIds, amount, ...(ownerShare == null ? {} : { ownerShare }) }];
+  });
+  if (!changed) return { snap, changed: false };
+  return { snap: { ...snap, pool, claims }, changed: true };
+}

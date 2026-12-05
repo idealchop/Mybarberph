@@ -173,8 +173,8 @@ export function ProfitReportScreen() {
               className="inline-flex size-11 items-center justify-center rounded-full text-on-ink active:bg-white/15 disabled:opacity-30"><ChevronRight size={17} strokeWidth={2.4} /></button>
           </div>
         </div>
-        <b className="mt-1 block pr-2 text-[36px] font-extrabold leading-none tracking-[-0.03em] tabular-nums">{peso(report.total)}</b>
-        <p className="mb-1 mt-2 pr-2 text-[12.5px] font-semibold text-on-ink-muted">{report.rows.length === 0 ? "No finished haircuts" : `After barber commissions · ${report.rows.length} barber${report.rows.length === 1 ? "" : "s"}`}</p>
+        <b className="mt-1 block pr-2 text-[36px] font-extrabold leading-none tracking-[-0.03em] tabular-nums">{deep ? peso(report.total) : <span className="inline-block h-9 w-32 animate-pulse rounded-md bg-white/20" role="status" aria-label="Loading profit" />}</b>
+        <p className="mb-1 mt-2 pr-2 text-[12.5px] font-semibold text-on-ink-muted">{!deep ? "Loading amounts…" : report.rows.length === 0 ? "No finished haircuts" : `After barber commissions · ${report.rows.length} barber${report.rows.length === 1 ? "" : "s"}`}</p>
       </section>
 
       <div className="mt-3 flex items-center gap-2">
@@ -199,7 +199,7 @@ export function ProfitReportScreen() {
 
       {month ? <ProfitMonthCalendar m={month} today={today} onPick={setDayOpen} /> : null}
 
-      {report.rows.length === 0 ? null : (
+      {!deep || report.rows.length === 0 ? null : (
         <div className="-mx-2 mt-3 overflow-hidden rounded-card bg-surface shadow-card lg:mx-0">
           {/* v1.0.43: exact amounts; numbers shrink (never clip, never "k") until the whole week + Total fits. */}
           <table ref={fitRef} style={{ ["--gn" as string]: `${fitPx}px` }} className="w-full table-fixed border-separate border-spacing-0 text-[11.5px] tracking-[-0.03em] lg:tracking-normal lg:text-[12.5px] [&_td]:overflow-hidden max-lg:[&_td]:text-[length:var(--gn)] max-lg:[&_td]:px-[3px]">

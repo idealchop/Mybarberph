@@ -9,7 +9,7 @@ import { useSyncExternalStore } from "react";
 import type { ChairRequest } from "@/lib/booking-types";
 import { readLocalOwnerFixture } from "@/lib/local-owner-fixture";
 import { applyLocalFixtureUser, hydrateSession, idToken, sessionSnapshot, subscribeSession } from "@/lib/session";
-import { setSwrScope } from "@/lib/swr";
+import { patchPrefix, setSwrScope } from "@/lib/swr";
 import { settleBarberLoad, type BarberLinkFailure } from "@/lib/barber-link-status";
 import { createQueue, drainQueue, isNetworkError, type OfflineQueue } from "@/lib/offline-queue";
 import { persistDisk, persistHydrated, persistReady } from "@/lib/persist";
@@ -491,7 +491,7 @@ export async function saveBarberName(name: string) {
 }
 
 /** Barber link (v1.0.27): the barber saves their own name, photo, mobile and email. */
-export async function saveBarberSelf(patch: { barberName?: string; photoUrl?: string; phone?: string; email?: string }) {
+export async function saveBarberSelf(patch: { barberName?: string; photoUrl?: string; phone?: string; email?: string; locationId?: string }) {
   if (mode?.kind !== "barber") return;
   await track(api(`${base()}/profile`, { method: "PATCH", body: JSON.stringify(patch) }));
   await load(true);
@@ -500,6 +500,12 @@ export async function saveBarberSelf(patch: { barberName?: string; photoUrl?: st
 export function removeBooking(id: string) {
   if (!mode) return;
   set({ bookings: snap.bookings.filter((b) => b.id !== id) });
+  patchPrefix("sales:", (v) => {
+    const s = v as { rows?: { id: string }[] };
+    if (!s?.rows) return v;
+    return { ...s, rows: s.rows.filter((r) => r.id !== id) };
+  });
+  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("barbers-drop-sale", { detail: id }));
   if (mode.kind === "owner") void track(api(`/api/shop/bookings/${encodeURIComponent(id)}`, { method: "DELETE" })).catch(() => undefined);
 }
 

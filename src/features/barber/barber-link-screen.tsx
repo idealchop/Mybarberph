@@ -1,6 +1,5 @@
 "use client";
 import { showWaitingAndHistory } from "@/lib/barber-home";
-import { PoweredBy } from "@/components/qr/shop-brand";
 import { completeCut } from "@/components/transactions/complete-flow";
 import { TransactionSheet } from "@/components/transactions/transaction-sheet";
 
@@ -13,7 +12,7 @@ import { parseTicketCode } from "@/lib/ticket-code";
 import { Avatar, Input } from "@river-apps/ui";
 import { Button } from "@/components/common/button";
 import { OfflineBanner, SavedOfflineTag } from "@/components/common/offline-banner";
-import { BarChart3, CalendarDays, Check, ChevronLeft, ChevronRight, History, Lock, Navigation, Plus, ScanLine, Smartphone } from "lucide-react";
+import { BarChart3, CalendarDays, Check, ChevronLeft, ChevronRight, History, Loader2, Lock, Navigation, Plus, ScanLine, Smartphone } from "lucide-react";
 import { cn } from "@river-apps/ui";
 import { Icon3d, InstallPanel } from "@/components/pwa/install-panel";
 
@@ -34,7 +33,7 @@ import { ClaimTag, dayClaimState } from "@/components/transactions/claim-tag";
 import { peso } from "@/lib/format";
 import { customerName, tipOf, visitPct } from "@/lib/income-split";
 import { HOME_LOCATION_ID, useShopLocations } from "@/lib/shop-locations";
-import { useGreeting, useShopProfile } from "@/lib/shop-profile";
+import { useShopProfile } from "@/lib/shop-profile";
 import { BottomSheet } from "@/components/common/bottom-sheet";
 import { addServicePatch, addedServices, newWalkIn, removeServicePatch, serviceLine } from "@/lib/walkin-visit";
 import { useShopMenu, type ShopHaircut, type ShopTreatment } from "@/lib/shop-services";
@@ -45,8 +44,6 @@ const BARBER_FEATURES = [
   { art: <Icon3d src="/icons3d/barbers/128/qr.webp" />, text: "Scan customer tickets" },
   { art: <Icon3d src="/icons3d/barbers/128/reports.webp" />, text: "See my sales and haircuts" },
 ];
-
-const PILL = "relative h-8 gap-1 rounded-pill px-3 text-[13px] after:absolute after:inset-x-0 after:-inset-y-1.5 after:content-['']";
 
 function useNow() {
   const [now, setNow] = useState(() => Date.now());
@@ -117,57 +114,54 @@ function ActiveCard({
 }) {
   const offer = row ? visitOffer(row, haircut, treatments) : null;
   const [picking, setPicking] = useState(false);
+  const [busy, setBusy] = useState(false);
   const elapsed = row?.startedAt ? elapsedLabel(row.startedAt, now) : "";
-  // No "Walk-in" label (Jimboy, 2026-10-21): show the name when there is one.
-  const who = row ? (customerName(row) || row.contact || "Now serving") : "Ready for next customer";
+  const who = row ? (customerName(row) || row.contact || "Customer") : "";
+  const clockNow = new Date(now).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  const tile = "relative mt-4 inline-flex aspect-square w-full flex-col items-center overflow-hidden rounded-[28px] bg-white/14 pt-6 text-on-ink shadow-[0_10px_28px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.28)] ring-1 ring-white/40";
+  const art = "pointer-events-none absolute bottom-[-6%] left-1/2 h-[70%] w-[108%] max-w-none -translate-x-1/2 object-contain object-bottom mix-blend-screen";
   return (
-    <>
-    <section className={`relative isolate mt-5 flex min-h-[150px] items-center overflow-hidden rounded-banner px-4 py-4 text-on-ink ${row ? "live-hero" : "bg-ink"}`} aria-label="Current customer">
-      <div className="relative z-10 min-w-0 flex-1">
-        <p className="truncate text-[12px] leading-4 font-medium text-on-ink-muted">{who}</p>
-        <h2 className="mt-1 flex items-center gap-2 text-[22px] font-extrabold leading-none tabular-nums tracking-[-0.03em]">{row ? <><span className="live-dot" aria-hidden />{elapsed}<span className="sr-only"> in progress</span><span className="rounded-pill bg-white/15 px-1.5 py-0.5 text-[10.5px] font-extrabold">Live</span></> : "Available"}</h2>
-        {row ? <div className="mt-1"><SavedOfflineTag id={row.id} onDark /></div> : null}
-        <p className="mt-0.5 truncate text-[12.5px] font-medium text-on-ink-muted">{row && offer ? `${serviceLine(row, offer.label)} · ${row.ref}` : "Customer, or an online ticket"}</p>
-        {row && picking ? <AddServiceSheet row={row} treatments={treatments} onClose={() => setPicking(false)} /> : null}
-        <div className="mt-2 flex flex-wrap items-center gap-1.5">
-          {row ? <Button variant="white" size="sm" className={PILL} onClick={() => completeCut(row)}>Complete</Button> : (
-            <>
-              <Button
-                variant="white"
-                size="sm"
-                className={PILL}
-                aria-label="Customer"
-                leadingIcon={<Plus size={14} strokeWidth={2} />}
-                onClick={onWalkIn}
-              >
-                Customer
-              </Button>
-              {/* Icon only (Jimboy, 2026-10-27); 44px tap target. */}
-              <button
-                type="button"
-                aria-label="Scan QR"
-                title="Scan QR"
-                onClick={onScan}
-                className="inline-flex size-11 flex-none items-center justify-center rounded-full bg-white/10 text-on-ink ring-1 ring-white/25 active:bg-white/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-              >
-                <ScanLine size={18} strokeWidth={2} aria-hidden />
-              </button>
-            </>
-          )}
-        </div>
+    <section className="relative z-10 flex min-h-0 flex-1 flex-col" aria-label="Current customer">
+      <div className="flex flex-1 flex-col items-center justify-center">
+        {row ? null : <p className="text-center text-[17px] font-semibold tabular-nums text-on-ink-muted">{clockNow}</p>}
+        {row ? null : <h2 className="mt-2 max-w-full truncate text-center text-[40px] font-extrabold leading-none tracking-[-0.04em]">The chair is open</h2>}
+        {row ? (
+          <div className={tile}>
+            <button type="button" aria-label={`${who}. Tap to complete`} disabled={busy} onClick={() => { if (busy) return; setBusy(true); window.setTimeout(() => completeCut(row, { instant: true }), 500); }} className="absolute inset-0 flex flex-col items-center pt-6 active:bg-white/10 disabled:opacity-100">
+              <span className="relative text-[44px] font-extrabold leading-none tracking-[-0.04em] tabular-nums">
+                {elapsed}
+                <span className="sr-only"> in progress</span>
+              </span>
+              <span className="relative mt-1 text-[13px] font-semibold text-on-ink-muted">tap to complete</span>
+              <SavedOfflineTag id={row.id} onDark />
+              {/* eslint-disable-next-line @next/next/no-img-element -- decorative pre-sized local WebP */}
+              <img src="/barber-hero.webp" alt="" width={340} height={326} className={art} />
+            </button>
+            {busy ? <span className="absolute inset-0 z-20 flex items-center justify-center bg-black/35" role="status" aria-label="Completing"><Loader2 size={32} className="animate-spin" /></span> : null}
+          </div>
+        ) : (
+          <button type="button" aria-label="Customer. Tap to start customer" onClick={onWalkIn} className={`${tile} transition-[transform,background-color] hover:bg-white/20 active:scale-[0.98] active:bg-white/10`}>
+            <span className="relative text-[22px] font-bold">Customer</span>
+            <span className="relative mt-1 text-[13px] font-semibold text-on-ink-muted">tap to start customer</span>
+            {/* eslint-disable-next-line @next/next/no-img-element -- decorative pre-sized local WebP */}
+            <img src="/barber-hero.webp" alt="" width={340} height={326} className={art} />
+          </button>
+        )}
+        {row && !row.home && treatments.length && !busy ? (
+          <button type="button" onClick={() => setPicking(true)} className="mt-4 inline-flex h-10 items-center gap-1.5 rounded-full bg-white/15 px-4 text-[14px] font-bold text-on-ink ring-1 ring-white/30 active:bg-white/25">
+            <Plus size={16} strokeWidth={2.25} aria-hidden />
+            Add other service
+          </button>
+        ) : null}
+        {row && picking && offer ? <AddServiceSheet row={row} treatments={treatments} onClose={() => setPicking(false)} /> : null}
+        {row ? null : (
+          <button type="button" aria-label="Scan QR" onClick={onScan} className="mt-4 inline-flex items-center gap-2 py-2 text-[16px] font-semibold text-on-ink active:opacity-70">
+            <ScanLine size={20} strokeWidth={2} aria-hidden />
+            Scan QR
+          </button>
+        )}
       </div>
-      <div aria-hidden className="pointer-events-none relative z-0 -mr-2 w-[116px] flex-none">
-            {/* eslint-disable-next-line @next/next/no-img-element -- decorative pre-sized local WebP; next/image adds nothing here */}
-            <img src="/barber-hero.webp" alt="" width={116} height={111} className="h-auto w-[116px]" /></div>
     </section>
-    {/* Under the card, text + icon only (Jimboy, 2026-10-31). */}
-    {row && !row.home && treatments.length ? (
-      <button type="button" onClick={() => setPicking(true)} className="mt-2 inline-flex items-center gap-1 px-1 py-2 text-[13px] font-semibold text-muted hover:text-ink">
-        <Plus size={15} strokeWidth={2.25} aria-hidden />
-        Add other service
-      </button>
-    ) : null}
-    </>
   );
 }
 
@@ -208,7 +202,6 @@ export function BarberLinkScreen({ token }: { token: string }) {
   useEffect(() => { startBarberCloud(token); }, [token]);
   const cloud = useCloud();
   const { profile } = useShopProfile();
-  const greeting = useGreeting();
   const { rows, ready } = useChairRequests();
   // The server already resolved this token to chairId. Match that id first. A linkToken-only search
   // hid chairs the server had accepted (for example a saved row with no seat label).
@@ -295,25 +288,30 @@ export function BarberLinkScreen({ token }: { token: string }) {
     );
   }
 
+  const live = Boolean(current);
   return (
-    <main className="mx-auto min-h-dvh w-full max-w-[402px] bg-canvas px-4 pb-10 pt-6">
-      <OfflineBanner className="-mx-4 -mt-6 mb-4" />
-      <header className="flex min-w-0 items-center gap-2.5">
+    <main className={cn("relative mx-auto flex min-h-dvh w-full max-w-[402px] flex-col px-5 pb-8 pt-5 text-on-ink", live ? "live-hero live-hero-screen isolate overflow-hidden" : "bg-black")}>
+      <OfflineBanner className="-mx-5 -mt-5 mb-3" />
+      {live ? null : (
+      <header className="relative z-10 flex min-w-0 items-center gap-2.5">
         <Avatar name={profile.name} src={profile.logoUrl || undefined} preset="sky" size={44} />
         <div className="min-w-0">
-          <p className="truncate text-[12px] font-medium text-muted">{greeting}, {chairBarberName(chair)}</p>
           <h1 className="truncate text-[18px] font-extrabold leading-tight tracking-[-0.02em]">{profile.name}</h1>
-          <p className="truncate text-[13px] font-semibold text-muted">{placeName}</p>
+          {placeName ? <p className="truncate text-[13px] font-semibold text-on-ink-muted">{placeName}</p> : null}
         </div>
-        <button type="button" aria-label="My sales" title="My sales" onClick={() => setPerf(true)} className="ml-auto inline-flex size-11 flex-none items-center justify-center rounded-full bg-surface text-ink shadow-card"><BarChart3 size={20} strokeWidth={2} /></button>
+        <button type="button" aria-label="Performance" onClick={() => setPerf(true)} className="ml-auto inline-flex h-11 flex-none items-center gap-1.5 rounded-full bg-white/10 px-3.5 text-[13px] font-bold text-on-ink">
+          <BarChart3 size={18} strokeWidth={2} />
+          Performance
+        </button>
       </header>
+      )}
 
       {allowance.unlimited ? null : (
         <p className="mt-3 rounded-[12px] bg-grey-100 px-3 py-2 text-[12.5px] font-bold text-ink-2" aria-live="polite">
           {barberText(allowance.atLimit ? allowance.message : allowance.label)}
         </p>
       )}
-      {note && note !== barberText(allowance.label) && note !== barberText(allowance.message) ? <p className="mt-4 text-[13.5px] font-semibold">{note}</p> : null}
+      {note && note !== barberText(allowance.label) && note !== barberText(allowance.message) ? <p className="relative z-10 mt-4 text-[13.5px] font-semibold">{note}</p> : null}
 
       {scanning ? (
         <OnlineScan
@@ -367,7 +365,7 @@ export function BarberLinkScreen({ token }: { token: string }) {
 
       {homeVisits.length ? (
         <section className="mt-5">
-          <h2 className="px-1 text-[12.5px] font-extrabold text-muted">Home visits</h2>
+          <h2 className="px-1 text-[12.5px] font-extrabold text-on-ink-muted">Home visits</h2>
           <ul className="mt-2 flex flex-col gap-3">
             {homeVisits.map((row) => <HomeVisitCard key={row.id} row={row} seat={chair.label} />)}
           </ul>
@@ -377,7 +375,7 @@ export function BarberLinkScreen({ token }: { token: string }) {
       {/* v1.0.28: hidden while a haircut is active; `current` is live (realtime rows), so this toggles without a reload. */}
       {showWaitingAndHistory(current) ? (<>
       <section className="mt-5">
-        <h2 className="px-1 text-[12.5px] font-extrabold text-muted">Waiting</h2>
+        <h2 className="px-1 text-[12.5px] font-extrabold text-on-ink-muted">Waiting</h2>
         {waiting.length === 0 ? (
           <div className="mt-2 flex flex-col items-center rounded-card bg-surface px-4 py-6 text-center shadow-card">
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -414,7 +412,6 @@ export function BarberLinkScreen({ token }: { token: string }) {
         History{doneToday ? ` · ${doneToday} today` : ""}
       </Button>
       </>) : null}
-      <PoweredBy />
       </>
       )}
     </main>
@@ -442,7 +439,7 @@ function HomeVisitCard({ row, seat }: { row: ChairRequest; seat: string }) {
         <a href={mapsLink(home.lat, home.lng)} target="_blank" rel="noopener noreferrer" className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-pill bg-grey-100 text-[13.5px] font-bold"><Navigation size={15} strokeWidth={2.2} aria-hidden />Navigate</a>
         {step === 0 ? <Button size="sm" className="flex-1" loading={busy} onClick={() => go({ status: "accepted", homeStatus: "on_the_way" })}>On the way</Button>
           : step === 1 ? <Button size="sm" className="flex-1" loading={busy} onClick={() => go({ status: "in_chair", homeStatus: "arrived", startedAt: Date.now(), seatLabel: seat })}>Arrived</Button>
-          : <Button size="sm" className="flex-1" onClick={() => completeCut(row)}>Done</Button>}
+          : <Button size="sm" className="flex-1" onClick={() => completeCut(row, { instant: true })}>Done</Button>}
       </div>
     </li>
   );
@@ -655,6 +652,42 @@ function ChairHistory({
           <ul className="mt-2 divide-y divide-line overflow-hidden rounded-card bg-surface shadow-card">{shownDay.map(item)}</ul>
         </>
       )}
+    </main>
+  );
+}
+
+/** Local sample of the full-phone live screen. Open /b/preview while developing. Not a shop. */
+export function BarberLivePreview({ idle = false }: { idle?: boolean }) {
+  const now = useNow();
+  const [finished, setFinished] = useState(false);
+  useEffect(() => {
+    const on = (e: Event) => { if ((e as CustomEvent<{ instant?: boolean }>).detail?.instant) setFinished(true); };
+    window.addEventListener("barbers-complete-cut", on);
+    return () => window.removeEventListener("barbers-complete-cut", on);
+  }, []);
+  const showIdle = idle || finished;
+  const started = now - (8 * 60 + 24) * 1000;
+  const row: ChairRequest = {
+    id: "sample", shopId: "sample", ref: "S", channel: "walk-in", status: "in_chair",
+    contact: "", customerLabel: "Diego Ramos", serviceId: "haircut", serviceName: "Haircut",
+    price: 15000, slotLabel: "Now", payWhere: "shop", startedAt: started, createdAt: started, updatedAt: started,
+  };
+  return (
+    <main className={cn("relative mx-auto flex min-h-dvh w-full max-w-[402px] flex-col overflow-hidden px-5 pb-6 pt-5 text-on-ink", showIdle ? "bg-black" : "live-hero live-hero-screen isolate")}>
+      {showIdle ? (
+      <header className="relative z-10 flex min-w-0 items-center gap-2.5">
+        <Avatar name="Sample shop" preset="sky" size={44} />
+        <div className="min-w-0">
+          <h1 className="truncate text-[18px] font-extrabold leading-tight tracking-[-0.02em]">Sample shop</h1>
+          <p className="truncate text-[13px] font-semibold text-on-ink-muted">San Antonio</p>
+        </div>
+        <span className="ml-auto inline-flex h-11 flex-none items-center gap-1.5 rounded-full bg-white/10 px-3.5 text-[13px] font-bold text-on-ink" aria-hidden>
+          <BarChart3 size={18} strokeWidth={2} />
+          Performance
+        </span>
+      </header>
+      ) : null}
+      <ActiveCard row={showIdle ? undefined : row} now={now} haircut={{ name: "Haircut", durationMins: 30, icon: "clipper" }} treatments={[{ id: "beard", name: "Beard", durationMins: 10, icon: "beard" }]} onWalkIn={() => {}} onScan={() => {}} />
     </main>
   );
 }

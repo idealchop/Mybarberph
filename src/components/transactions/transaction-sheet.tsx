@@ -44,6 +44,7 @@ export function TransactionSheet({ row: initial, onClose, barber = false, locked
   const timeline: [string, number | undefined][] = [["Booked", row.createdAt], ["In service", row.startedAt], ["Done", row.completedAt]];
   const setPay = (patch: Partial<ChairRequest>) => patchRequest(row.id, patch, row);
   const readOnly = barber && locked;
+  const onLink = barber || useCloud().mode === "barber";
 
   return (
     <div className="fixed inset-0 z-[80] overflow-y-auto bg-canvas" role="dialog" aria-modal="true" aria-labelledby="txn-title">
@@ -99,7 +100,7 @@ export function TransactionSheet({ row: initial, onClose, barber = false, locked
               {row.paid ? (
                 <>
                   <p className="mt-2 text-[14px] font-medium text-muted">Paid {peso(row.price ?? 0)}{onlinePaid ? " online" : ""}{row.tip ? ` + ${peso(row.tip)} tip for the barber` : ""}. Thank you!</p>
-                  {onlinePaid || readOnly ? null : <Button data-auth="action" variant="secondary" size="md" fullWidth className="mt-3" onClick={() => setPay({ paid: false, payMethod: undefined })}>Mark unpaid</Button>}
+                  {onlinePaid || readOnly || onLink ? null : <Button data-auth="action" variant="secondary" size="md" fullWidth className="mt-3" onClick={() => setPay({ paid: false, payMethod: undefined })}>Mark unpaid</Button>}
                 </>
               ) : (
                 <>
@@ -182,7 +183,7 @@ function EditForm({ row, onDone }: { row: ChairRequest; onDone: () => void }) {
   const [phone, setPhone] = useState(row.contact);
   const [service, setService] = useState(row.serviceName);
   const [price, setPrice] = useState(row.price ? String(row.price / 100) : "");
-  const [paid, setPaid] = useState(Boolean(row.paid));
+  const [paid, setPaid] = useState(barber ? true : Boolean(row.paid));
   const [method, setMethod] = useState<"cash" | "gcash">(row.payMethod === "gcash" ? "gcash" : "cash");
   const [notes, setNotes] = useState(row.notes ?? "");
   const [tip, setTip] = useState(row.tip ? String(row.tip / 100) : "");
@@ -238,8 +239,8 @@ function EditForm({ row, onDone }: { row: ChairRequest; onDone: () => void }) {
 
       <p className={`${label} mt-4`}>Payment</p>
       {onlinePaid ? <p className="rounded-[16px] bg-surface px-3.5 py-3 text-[13.5px] font-semibold text-muted shadow-card">Paid online. Payment can’t be changed here.</p> : (
-        <div role="radiogroup" aria-label="Payment" className="grid grid-cols-3 gap-2">
-          {([["cash", "Cash", Banknote], ["gcash", "GCash", Smartphone], ["unpaid", "Unpaid", CircleDashed]] as const).map(([v, t, I]) => (
+        <div role="radiogroup" aria-label="Payment" className={barber ? "grid grid-cols-2 gap-2" : "grid grid-cols-3 gap-2"}>
+          {(barber ? [["cash", "Cash", Banknote], ["gcash", "GCash", Smartphone]] : [["cash", "Cash", Banknote], ["gcash", "GCash", Smartphone], ["unpaid", "Unpaid", CircleDashed]] as const).map(([v, t, I]) => (
             <button key={v} type="button" role="radio" aria-checked={pay === v} onClick={() => setPayChoice(v)}
               className={`flex h-[60px] flex-col items-center justify-center gap-1 rounded-[16px] text-[13px] font-bold transition ${pay === v ? "bg-ink text-on-ink" : "bg-surface text-ink-2 shadow-card"}`}>
               <I size={18} strokeWidth={2} aria-hidden />{t}

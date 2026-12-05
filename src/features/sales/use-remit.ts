@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { api } from "@/lib/cloud";
 import { useSession } from "@/lib/session";
 import { cached, fetchShared, invalidate, setCached, swrReady } from "@/lib/swr";
@@ -18,7 +18,7 @@ export function useOffline() { return useSyncExternalStore(subscribeNet, () => n
 
 export interface UnclaimedRow { barberId: string; barberName: string; locationId: string; amount: number; ownerShare?: number; count: number; oldest: number }
 export interface ClaimRow { id: string; barberId: string; barberName: string; locationId: string; amount: number; count: number; from: number; to: number; claimedAt: number; claimedBy: string; bookingIds?: string[]; /** GCash visits an older cash-only claim covers by day (v1.0.25). */ coveredIds?: string[]; /** Optimistic claim not yet confirmed by the server (v1.0.30). */ pending?: boolean; ownerShare?: number; sharePct?: number | null; /** Adjusted claim (v1.0.34). */ expected?: number; received?: number; adjusted?: boolean; difference?: number; /** v1.0.41: per-day change on top of the records. */ dayDeltas?: Record<string, number> }
-export interface Remit { unclaimed: UnclaimedRow[]; total: number; ownerTotal?: number; claims: ClaimRow[]; /** Saved To claim edits (v1.0.40). */ adjusts?: ClaimAdjustment[] }
+export interface Remit { unclaimed: UnclaimedRow[]; total: number; ownerTotal?: number; claims: ClaimRow[]; /** Saved To claim edits (v1.0.40). */ adjusts?: ClaimAdjustment[]; /** Snap cursor. The next open sends it and skips the read when nothing changed. */ stamp?: number; /** Moves when a sale is deleted, so a saved claim total is not reused. */ gen?: number }
 
 /**
  * v1.0.40: To claim edits saved but not yet confirmed by a refetch. Every remit loaded meanwhile gets them
@@ -42,10 +42,21 @@ export function useRemit(loc: string) {
   const [state, setState] = useState<{ loc: string; d: Remit } | null>(() => { const c = cached<Remit>(`remit:${loc}`); return c ? { loc, d: c } : null; });
   const data: Remit | null = state?.loc === loc ? state.d : cached<Remit>(`remit:${loc}`) ?? null;
   const setData = useCallback((d: Remit) => setState({ loc, d }), [loc]);
+  const epoch = useRef(0);
   const [busy, setBusy] = useState<string>("");
   const [error, setError] = useState("");
   const clearError = useCallback(() => setError(""), []);
-  const load = useCallback((maxAge = 0) => fetchShared(`remit:${loc}`, () => (api(`/api/shop/remit-claims?loc=${encodeURIComponent(loc)}`) as Promise<Remit>).then((d) => withPending(d, loc)), maxAge).then((d) => setData(withPending(d, loc))), [loc, setData]);
+  const load = useCallback((maxAge = 0) => {
+    const mine = epoch.current;
+    return fetchShared(`remit:${loc}`, async () => {
+    const have = cached<Remit>(`remit:${loc}`);
+    const stamp = have?.stamp && have.stamp > 0 ? `&stamp=${have.stamp}` : "";
+    const gen = stamp && typeof have?.gen === "number" ? `&gen=${have.gen}` : "";
+    const d = (await api(`/api/shop/remit-claims?loc=${encodeURIComponent(loc)}${stamp}${gen}`)) as Remit & { unchanged?: boolean };
+    if (d.unchanged && have) return withPending({ ...have, stamp: d.stamp ?? have.stamp, gen: d.gen ?? have.gen }, loc);
+    return withPending(d, loc);
+  }, maxAge).then((d) => { if (mine === epoch.current) setData(withPending(d, loc)); return d; });
+  }, [loc, setData]);
   useEffect(() => {
     const snaps = new Map<string, Remit | null>();
     const on = (e: RemitEvent) => {
@@ -81,7 +92,9 @@ export function useRemit(loc: string) {
       void get();
     });
     const t = window.setInterval(() => { if (document.visibilityState === "visible") void load().catch(() => undefined); }, 30_000);
-    return () => { live = false; window.clearInterval(t); };
+    const onDrop = () => { epoch.current += 1; invalidate(`remit:${loc}`); setState(null); void load().catch(() => undefined); };
+    window.addEventListener("barbers-drop-sale", onDrop);
+    return () => { live = false; window.clearInterval(t); window.removeEventListener("barbers-drop-sale", onDrop); };
   }, [user, load, loc]);
   /** Claim: optimistic (green at once in every view), rolled back to red on failure, then every view refetches. */
   const claim = async (barberId: string, locationId: string, day?: string, bookingIds: string[] = [], adjust?: { expected: number; received: number }) => {

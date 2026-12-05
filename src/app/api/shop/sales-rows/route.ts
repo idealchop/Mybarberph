@@ -19,8 +19,11 @@ export async function GET(req: Request) {
   const shop = (await shopRef(me.uid).get()).data() as { queueRev?: number } | undefined;
   const rev = await ensureLiveRev(me.uid, shop?.queueRev);
   const since = Number(new URL(req.url).searchParams.get("rev"));
-  // Same generation as the live queue: a quiet Home stops re-reading two days of visits every 30s.
+  const tail = !day && sp.get("tail") === "1" && days > 2;
+  // Same generation as the live queue: a quiet Home stops re-reading visits.
   if (rev > 0 && since === rev) return json({ unchanged: true, rev, from, rows: [], truncated: false });
+  // A saved window only re-reads the last two Manila days. Older days stay on the phone.
+  const readFrom = tail ? manilaDayStart() - 86_400_000 : from;
   const keep = ["id", "ref", "status", "channel", "createdAt", "updatedAt", "startedAt", "completedAt", "price", "paid", "payMethod", "payWhere", "tip", "serviceName", "serviceId", "seatLabel", "chairLabel", "locationId", "barberId", "barberName", "customerLabel", "contact", "rating", "feedback", "feedbackAt", "home", "homeFee", "homeStatus", "scheduledAt", "splitPct"] as const;
   const full = new URL(req.url).searchParams.get("full") === "1";
   const col = shopRef(me.uid).collection("bookings");
@@ -37,12 +40,12 @@ export async function GET(req: Request) {
     return cappedGet(full ? ordered : ordered.select(...keep), cap, `sales-rows(${field},${days}d)`);
   };
   // One day: finished that day (Completed) or opened that day (Current), exactly what queue-day.ts counts.
-  const [doneSnap, openSnap] = await Promise.all([read("completedAt", from), read("createdAt", day ? from : from - 86_400_000)]);
+  const [doneSnap, openSnap] = await Promise.all([read("completedAt", readFrom), read("createdAt", day ? readFrom : readFrom - 86_400_000)]);
   const byId = new Map<string, ChairRequest>();
   for (const d of [...doneSnap.docs, ...openSnap.docs]) {
     const b = d.data() as ChairRequest & Record<string, unknown>;
     byId.set(d.id, (full ? b : Object.fromEntries(keep.filter((k) => b[k] !== undefined).map((k) => [k, b[k]]))) as ChairRequest);
   }
   // truncated: the cap was hit (logged as [cap-hit]); the oldest days of the window may undercount. Never silent.
-  return json({ from, rows: [...byId.values()], truncated: doneSnap.truncated || openSnap.truncated, rev });
+  return json({ from: readFrom, rows: [...byId.values()], truncated: doneSnap.truncated || openSnap.truncated, rev, tail });
 }

@@ -1,6 +1,6 @@
 "use client";
 import { OfflineAsOf } from "@/components/common/offline-banner";
-import { scopeCutsLabel, totalScope } from "@/lib/total-labels";
+import { cutsLabel } from "@/lib/total-labels";
 import { AppLoader } from "@/components/common/app-loader";
 import { Sk } from "@/components/common/skeleton";
 import { useRemit } from "@/features/sales";
@@ -110,7 +110,6 @@ export function HomeScreen() {
   // "waiting" used to come from the live list for ANY day, so a visit left open yesterday showed as waiting today.
   const board = dayBoard(counted, todayKey());
   const busy = rows.filter((row) => row.status === "in_chair" && !isOwnerCut(row)).length;
-  const oldest = rows.filter((row) => row.status === "in_chair" && row.startedAt).reduce((m, row) => Math.min(m, row.startedAt!), Infinity);
   const now = useTick(busy > 0);
   // The owner's own walk-in in progress: the hero shows it live with Complete (Jimboy, 2026-10-21).
   const mine = ownerCut(rows);
@@ -125,6 +124,7 @@ export function HomeScreen() {
   const todaySales = salesReport(split, unpaid, "today");
   const aside = !ready ? "" : fresh.length ? `${fresh.length} new` : "Live";
   const { user } = useSession();
+  const salesLoading = Boolean(user) && deepToday === null;
   const { requireAuth } = useAuthGate();
   const shopName = profile.name || (user ? "your shop" : "Barbers.ph");
   const needsSetup = Boolean(user) && ready && !profile.name;
@@ -181,9 +181,9 @@ export function HomeScreen() {
               <span className="font-semibold text-on-ink/90">{shopName}</span>
             </p>
             <h2 className="mt-1 text-[18px] font-extrabold leading-[1.15] tracking-[-0.025em]">
-              {todayTitle}
+              {salesLoading ? <span className="inline-block h-6 w-40 animate-pulse rounded-md bg-white/25" role="status" aria-label="Loading today's sales" /> : todayTitle}
             </h2>
-            <p className="mt-0.5 flex items-center gap-1.5 text-[12.5px] font-medium text-on-ink-muted">{busy ? <span className="live-dot" aria-hidden /> : null}<span>{scopeCutsLabel(figures.cuts, totalScope(shops))} · {busy ? `${busy} barber${busy === 1 ? "" : "s"} busy` : "barbers free"}</span>{busy && Number.isFinite(oldest) ? <b className="font-bold text-on-ink tabular-nums">· {elapsedLabel(oldest, now)}</b> : null}</p>
+            <p className="mt-0.5 text-[12.5px] font-medium text-on-ink-muted">{cutsLabel(figures.cuts)}</p>
             {mine ? (
               <p className="mt-1.5 flex min-w-0 items-center gap-1.5 text-[12.5px] font-semibold" data-testid="owner-cut">
                 <span className="live-dot" aria-hidden /><span className="truncate">{mine.serviceName} · {mine.customerLabel || "Walk-in"}</span>
@@ -207,7 +207,7 @@ export function HomeScreen() {
             <img src="/barber-hero.webp" alt="" width={116} height={111} className="h-auto w-[116px]" /></div>
         </section>
         <div className="mx-4 mt-3 grid grid-cols-3 gap-3">
-          <Link href="/queue" aria-label="Customers today" className="block min-w-0 rounded-card"><StatCard className="min-w-0 overflow-hidden px-3 pb-3" label="Customers" value={<FitValue full={String(customers)} compact={compactCount(customers)} />} /></Link>
+          <Link href="/queue" aria-label="Customers today" className="block min-w-0 rounded-card"><StatCard className="min-w-0 overflow-hidden px-3 pb-3" label="Customers" value={salesLoading ? <Sk className="mt-1 h-7 w-10" /> : <FitValue full={String(customers)} compact={compactCount(customers)} />} /></Link>
           <Link href="/queue?channel=online" aria-label="Online bookings today" className="block min-w-0 rounded-card"><StatCard className="min-w-0 overflow-hidden px-3 pb-3" label="Online" value={<FitValue full={String(online)} compact={compactCount(online)} />} /></Link>
           <Link href="/sales/profit" aria-label="Cash to claim from barbers" className="block min-w-0 rounded-card"><StatCard className="min-w-0 overflow-hidden px-3 pb-3" label="To Claim" value={remit.loading ? <Sk className="mt-1 h-7 w-20" /> : remit.unavailable ? "–" : <FitValue full={peso(toClaim)} compact={compactPeso(toClaim)} />} /></Link>
         </div>
@@ -227,10 +227,10 @@ export function HomeScreen() {
           <HeroBanner
             size="lg"
             eyebrow={`Today · ${dayLabel}`}
-            title={`${todayTitle} · ${scopeCutsLabel(figures.cuts, totalScope(shops))}`}
+            title={`${todayTitle} · ${cutsLabel(figures.cuts)}`}
             className={liveHero(busy, mine, "")}
             titleSize="lg"
-            description={mine ? `You’re cutting: ${mine.serviceName} · ${mine.customerLabel || "Walk-in"}${mine.startedAt ? ` · ${elapsedLabel(mine.startedAt, now)}` : ""}` : busy ? `${busy} barber${busy === 1 ? "" : "s"} with a customer` : "All barbers free"}
+            description={mine ? `You’re cutting: ${mine.serviceName} · ${mine.customerLabel || "Walk-in"}${mine.startedAt ? ` · ${elapsedLabel(mine.startedAt, now)}` : ""}` : undefined}
             contentWidth={460}
             actions={
               <div className="flex flex-nowrap items-center gap-2.5">
@@ -250,7 +250,7 @@ export function HomeScreen() {
           />
         </div>
         <div className="mt-5 grid grid-cols-3 gap-5">
-          <Link href="/queue" aria-label="Customers today" className="block min-w-0 rounded-card"><StatCard className="pb-3" label="Customers" value={String(customers)} /></Link>
+          <Link href="/queue" aria-label="Customers today" className="block min-w-0 rounded-card"><StatCard className="pb-3" label="Customers" value={salesLoading ? <Sk className="mt-1 h-7 w-12" /> : String(customers)} /></Link>
           <Link href="/queue?channel=online" aria-label="Online bookings today" className="block min-w-0 rounded-card"><StatCard className="pb-3" label="Online" value={String(online)} /></Link>
           <Link href="/sales?view=barbers" aria-label="Cash to claim from barbers" className="block min-w-0 rounded-card"><StatCard className="pb-3" label="To Claim" value={remit.loading ? <Sk className="mt-1 h-7 w-24" /> : remit.unavailable ? "–" : peso(toClaim)} /></Link>
         </div>

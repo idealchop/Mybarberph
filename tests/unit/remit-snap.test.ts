@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildRemitSnap, mergeRemitSnap, poolOf, type SnapClaim, type SnapVisit } from "@/lib/remit-snap";
+import { buildRemitSnap, forgetVisit, mergeRemitSnap, poolOf, type SnapClaim, type SnapVisit } from "@/lib/remit-snap";
 
 const oldVisit: SnapVisit = { id: "old", status: "done", paid: true, payMethod: "cash", price: 10000, barberId: "b-jery", locationId: "home", completedAt: Date.parse("2026-07-01T02:00:00Z"), updatedAt: Date.parse("2026-07-01T02:00:00Z"), createdAt: Date.parse("2026-07-01T01:00:00Z") };
 const today: SnapVisit = { id: "today", status: "done", paid: true, payMethod: "cash", price: 40000, barberId: "b-jery", locationId: "home", completedAt: Date.parse("2026-11-09T02:00:00Z"), updatedAt: Date.parse("2026-11-09T02:00:00Z"), createdAt: Date.parse("2026-11-09T01:00:00Z") };
@@ -22,6 +22,19 @@ describe("remit snap", () => {
     expect(claimed.snap.pool.map((v) => v.id)).toEqual(["old"]);
     expect(claimed.snap.claims).toHaveLength(1);
     expect(mergeRemitSnap(claimed.snap, [], [])).toEqual({ snap: claimed.snap, changed: false });
+  });
+
+  it("a deleted sale leaves the pool and the claim that listed it", () => {
+    const open = buildRemitSnap([oldVisit, today], []);
+    const dropped = forgetVisit(open, "today");
+    expect(dropped.snap.pool.map((v) => v.id)).toEqual(["old"]);
+    const claim: SnapClaim = { id: "c1", barberId: "b-jery", locationId: "home", amount: 50000, ownerShare: 25000, bookingIds: ["old", "today"], from: oldVisit.completedAt!, to: today.completedAt!, claimedAt: 180, claimedBy: "owner" };
+    const listed = mergeRemitSnap(open, [], [claim]).snap;
+    const gone = forgetVisit(listed, "today", { price: 40000, ownerShare: 20000 });
+    expect(gone.changed).toBe(true);
+    expect(gone.snap.claims[0]?.bookingIds).toEqual(["old"]);
+    expect(gone.snap.claims[0]?.amount).toBe(10000);
+    expect(gone.snap.claims[0]?.ownerShare).toBe(5000);
   });
 
   it("an edit to a finished visit replaces that visit and leaves the other days", () => {

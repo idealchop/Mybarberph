@@ -27,8 +27,8 @@ Every error is `{ "error": "<human message>", "code": "<ErrorCode>" }` (`apiErro
 | `GET /api/companion/messages` | `?before=<createdAt ms>&limit=` (1–100, default 30) |
 | `GET /api/community` | newest 60 posts |
 | `GET /api/river/v1/shops` | `?limit=` ≤ 100 (default 50), of up to 500 listed shops; `lat,lng,radiusKm` |
-| `GET /api/shop/sales-rows` | `?days=` 1–3650 (default 28), `?full=1` for whole docs, `?rev=` returns `{ unchanged: true }` when the shop queue has not changed. Cap is `max(12000, days × 1000)` up to 150,000. Aggregation input, not a UI list |
-| `GET /api/shop/remit-claims` | To Claim from `private/remitSnap` plus visits/claims changed since the snap. The snap is built from every finished visit (no 8,000 cap) on first read and on Save / Claim |
+| `GET /api/shop/sales-rows` | `?days=` 1–3650 (default 28), `?full=1` for whole docs, `?rev=` returns `{ unchanged: true }` when the shop queue has not changed. `?tail=1` with a saved copy re-reads only the last two Manila days. Cap is `max(12000, days × 1000)` up to 150,000. Aggregation input, not a UI list |
+| `GET /api/shop/remit-claims` | To Claim from `private/remitSnap` plus visits/claims changed since the snap. `?stamp=` and `?gen=` return `{ unchanged: true }` when that snap has not moved. Deleting a sale removes it from the snap and from the claim that listed it. The snap is built from every finished visit (no 8,000 cap) on first read and on Save / Claim |
 | `GET /api/barber/:token` | own visits (newest 200) + open ones waiting at the barber's location |
 
 ## Owner (Firebase ID token, `Authorization: Bearer`)
@@ -56,6 +56,7 @@ Every error is `{ "error": "<human message>", "code": "<ErrorCode>" }` (`apiErro
 | Method & path | Purpose |
 | :--- | :--- |
 | `GET /api/barber/:token` | Shop name, menu, chairs, locations, and **only this barber's visits** (newest 200) plus unassigned visits still waiting at their location. Unknown/replaced/turned-off token → `404` "This link was replaced or turned off." (links never expire) |
+| `PATCH /api/barber/:token/profile` | Barber saves their own name, photo, mobile, email, and location. Location must be one of the shop's places; only this link's chair moves. Share %, Active and the menu are rejected. A haircut in progress blocks a move (`400`). Paired read: `GET /api/barber/:token` (chairs) |
 | `PUT /api/barber/:token/bookings/:id` | Create a walk-in, or update one of this barber's visits (or claim an open waiting one). Another barber's visit → `404` "This visit is with another barber." Server stamps `barberId` and location from the chair, and **overrides `price` with the menu total** of the visit's services (+ home fee; a visit paid online keeps its amount). |
 | `GET /api/barber/:token/sales` | `?range=` own sales |
 | `GET /api/barber/:token/performance` | `?range=&from=&to=` own performance |

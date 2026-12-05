@@ -68,6 +68,8 @@
   animation: live-hero-glow 4s ease-in-out infinite;
   will-change: opacity;
 }
+/* Full-phone barber screen: the same colour wash, without the card frame. */
+.live-hero-screen::after { display: none; }
 @keyframes live-hero-drift { from { transform: translate3d(-8%, -4%, 0) rotate(0deg); } to { transform: translate3d(8%, 5%, 0) rotate(8deg); } }
 @keyframes live-hero-glow { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
 .live-dot { position: relative; display: inline-block; width: 8px; height: 8px; border-radius: 9999px; background: #4ade80; }

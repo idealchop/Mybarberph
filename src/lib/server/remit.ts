@@ -7,7 +7,7 @@ import type { ChairRequest } from "@/lib/booking-types";
 import { loadState, shopRef } from "./shops";
 import { cutBarberId, cutBarberName } from "@/lib/cut-count";
 import { CLAIM_RULE, claimIndex, isClaimable } from "@/lib/claim-rule";
-import { buildRemitSnap, mergeRemitSnap, readRemitSnap, writeRemitSnap, type SnapClaim, type SnapVisit } from "./remit-snap";
+import { buildRemitSnap, forgetVisit, mergeRemitSnap, readRemitSnap, remitStamp, writeRemitSnap, type SnapClaim, type SnapVisit } from "./remit-snap";
 
 type Chair = { id: string; label: string; barberId?: string; barberName?: string; locationId?: string; sharePct?: number | null; shareSet?: boolean };
 export interface RemitClaim { id: string; barberId: string; barberName: string; locationId: string; amount: number; bookingIds: string[]; from: number; to: number; claimedAt: number; claimedBy: string;
@@ -95,6 +95,7 @@ async function loadFresh(shopId: string): Promise<RemitLoaded> {
  * Old unclaimed days stay in the snap, so they are not re-read and cannot fall off.
  */
 async function loadFast(shopId: string): Promise<RemitLoaded> {
+  const seenGen = (await remitStamp(shopId)).gen;
   const stored = await readRemitSnap(shopId);
   if (!stored) return loadFresh(shopId);
   const [bookSnap, claimSnap, state, adjustSnap] = await Promise.all([
@@ -106,12 +107,34 @@ async function loadFast(shopId: string): Promise<RemitLoaded> {
   const bookings = bookSnap.docs.map(asVisit);
   const changedClaims = claimSnap.docs.map((d) => ({ ...(d.data() as RemitClaim), id: (d.data() as RemitClaim).id || d.id }));
   const merged = mergeRemitSnap(stored, bookings as SnapVisit[], changedClaims as SnapClaim[]);
-  if (merged.changed) await writeRemitSnap(shopId, merged.snap).catch((e) => console.error("[remit-snap] write failed", (e as Error).message));
+  if (merged.changed) await writeRemitSnap(shopId, merged.snap, { seenGen }).catch((e) => console.error("[remit-snap] write failed", (e as Error).message));
   const snap = merged.snap;
   const chairs = JSON.parse(state["barbers.shop-chairs"] || "[]") as Chair[];
   const adjusts = adjustSnap.docs.map((d) => d.data() as ClaimAdjustment);
   // `done` here is the open pool (listed visits are on the claims). Save/Claim call loadFresh and see every visit.
   return settle(snap.pool as ChairRequest[], snap.claims as RemitClaim[], chairs, adjusts);
+}
+
+/** A deleted sale leaves the claim snapshot and the claim that listed it, so To claim no longer includes it. */
+export async function dropDeletedVisit(shopId: string, visit: ChairRequest) {
+  cache.delete(shopId);
+  if (!visit.id) return;
+  const snap = await readRemitSnap(shopId);
+  if (!snap) return;
+  const chairs = JSON.parse((await loadState(shopId, ["barbers.shop-chairs"]))["barbers.shop-chairs"] || "[]") as Chair[];
+  const k = keyOf(visit, chairs);
+  const ownerShare = ownerShareOf(visit.price || 0, visitPct(visit, pctOf(chairs, k.id, k.loc)));
+  const next = forgetVisit(snap, visit.id, { price: visit.price || 0, ownerShare });
+  if (!next.changed) return;
+  const shop = shopRef(shopId);
+  for (const c of snap.claims) {
+    if (!c.bookingIds?.includes(visit.id)) continue;
+    const ref = shop.collection("remitClaims").doc(c.id);
+    const now = next.snap.claims.find((x) => x.id === c.id);
+    if (!now) await ref.delete();
+    else await ref.set(now);
+  }
+  await writeRemitSnap(shopId, next.snap, { bumpGen: true });
 }
 
 const manilaDay = (ms: number) => new Date(ms + 8 * 3600_000).toISOString().slice(0, 10);

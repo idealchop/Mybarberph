@@ -2,6 +2,7 @@ import { badRequest, getCaller, json, unauthorized } from "@/lib/server/auth";
 import { logActivity, OWNER } from "@/lib/server/activity";
 import { peso } from "@/lib/format";
 import { claimRemit, remitSummary } from "@/lib/server/remit";
+import { remitStamp } from "@/lib/server/remit-snap";
 
 export const dynamic = "force-dynamic";
 
@@ -9,7 +10,14 @@ export const dynamic = "force-dynamic";
 export async function GET(req: Request) {
   const me = await getCaller(req);
   if (!me) return unauthorized();
-  return json(await remitSummary(me.uid, new URL(req.url).searchParams.get("loc") || "all"));
+  const sp = new URL(req.url).searchParams;
+  const stamp = Number(sp.get("stamp"));
+  const gen = Number(sp.get("gen"));
+  const current = await remitStamp(me.uid);
+  if (stamp > 0 && current.cursor > 0 && stamp === current.cursor && gen === current.gen) return json({ unchanged: true, stamp: current.cursor, gen: current.gen });
+  const body = await remitSummary(me.uid, sp.get("loc") || "all");
+  const after = await remitStamp(me.uid);
+  return json({ ...body, stamp: after.cursor || current.cursor, gen: after.gen });
 }
 
 /** Owner only: { barberId, locationId, day? } → claims all of that barber's unclaimed cash at that location. */

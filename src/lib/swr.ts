@@ -73,7 +73,14 @@ export function fetchShared<T>(key: string, fn: () => Promise<T>, maxAgeMs = 0):
   const e = entry(key);
   if (e?.inflight) return e.inflight as Promise<T>;
   if (e && e.value !== undefined && Date.now() - e.at < maxAgeMs) return Promise.resolve(e.value as T);
-  const p = fn().then((v) => { const n = { at: Date.now(), value: v }; store.set(key, n); writeDisk(key, n); return v; }, (err) => { const c = store.get(key); if (c) delete c.inflight; throw err; });
+  const p = fn().then((v) => {
+    const cur = store.get(key);
+    if (cur?.inflight !== p) return v;
+    const n = { at: Date.now(), value: v };
+    store.set(key, n);
+    writeDisk(key, n);
+    return v;
+  }, (err) => { const c = store.get(key); if (c?.inflight === p) delete c.inflight; throw err; });
   store.set(key, { at: e?.at ?? 0, value: e?.value, inflight: p });
   return p;
 }
@@ -82,6 +89,29 @@ export function invalidate(prefix: string) {
   for (const k of [...store.keys()]) if (k.startsWith(prefix)) store.delete(k);
   const d = disk(), dk = diskKey(prefix); if (!d || !dk) return;
   try { const drop: string[] = []; for (let i = 0; i < d.length; i++) { const k = d.key(i); if (k?.startsWith(dk)) drop.push(k); } drop.forEach((k) => d.removeItem(k)); } catch { /* blocked */ }
+}
+
+/** Update every saved value whose key starts with `prefix` (memory and this phone). */
+export function patchPrefix(prefix: string, fn: (value: unknown) => unknown) {
+  const seen = new Set<string>();
+  const apply = (key: string, e: Entry | undefined) => {
+    if (!e || e.value === undefined) return;
+    const n = { at: e.at, value: fn(e.value), ...(e.inflight ? { inflight: e.inflight } : {}) };
+    store.set(key, n);
+    writeDisk(key, n);
+  };
+  for (const [k, e] of store) if (k.startsWith(prefix)) { seen.add(k); apply(k, e); }
+  const d = disk();
+  const id = scope ?? hintUid();
+  if (!d || !id) return;
+  const head = `${PREFIX}${id}.${prefix}`;
+  for (let i = 0; i < d.length; i++) {
+    const k = d.key(i);
+    if (!k?.startsWith(head)) continue;
+    const logical = k.slice(`${PREFIX}${id}.`.length);
+    if (seen.has(logical)) continue;
+    apply(logical, readDisk(logical));
+  }
 }
 
 /** Newest load time among the values screens have read (for the offline "as of" note), or null. */
