@@ -2,7 +2,7 @@ import { badRequest, getCaller, json, unauthorized } from "@/lib/server/auth";
 import { logActivity, OWNER } from "@/lib/server/activity";
 import { peso } from "@/lib/format";
 import { claimRemit, remitSummary } from "@/lib/server/remit";
-import { remitStamp } from "@/lib/server/remit-snap";
+import { POOL_CHECK_MS, remitStamp } from "@/lib/server/remit-snap";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +14,8 @@ export async function GET(req: Request) {
   const stamp = Number(sp.get("stamp"));
   const gen = Number(sp.get("gen"));
   const current = await remitStamp(me.uid);
-  if (stamp > 0 && current.cursor > 0 && stamp === current.cursor && gen === current.gen) return json({ unchanged: true, stamp: current.cursor, gen: current.gen });
+  const poolFresh = current.poolCheckedAt > 0 && Date.now() - current.poolCheckedAt < POOL_CHECK_MS;
+  if (poolFresh && stamp > 0 && current.cursor > 0 && stamp === current.cursor && gen === current.gen) return json({ unchanged: true, stamp: current.cursor, gen: current.gen });
   const body = await remitSummary(me.uid, sp.get("loc") || "all");
   const after = await remitStamp(me.uid);
   return json({ ...body, stamp: after.cursor || current.cursor, gen: after.gen });

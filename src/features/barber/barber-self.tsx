@@ -1,6 +1,6 @@
 "use client";
 import { useNow } from "@/lib/use-now";
-import { ChevronLeft, ChevronRight, UserRound } from "lucide-react";
+import { ChevronLeft, ChevronRight, History, UserRound } from "lucide-react";
 import { Button } from "@/components/common/button";
 import { useEffect, useState } from "react";
 import type { BarberPerformance } from "@/lib/barber-sales";
@@ -34,7 +34,7 @@ function usePerformance(token: string, qs: string) {
  * My sales (v1.0.21): the owner's Weekly Profit Report view for one barber. Mon–Sun, week arrows, the barber's
  * split only (their share + tips; full price when the shop set no split). No groups, no location switch.
  */
-export function BarberPerformanceView({ token, who, place, onBack, extra, onProfile }: { token: string; who: string; place?: string; onBack: () => void; extra?: React.ReactNode; onProfile?: () => void }) {
+export function BarberPerformanceView({ token, who, place, onBack, extra, onProfile, onHistory }: { token: string; who: string; place?: string; onBack: () => void; extra?: React.ReactNode; onProfile?: () => void; onHistory?: () => void }) {
   const now = useNow();
   const [offset, setOffset] = useState(0);
   const wk = weekBounds(offset, now);
@@ -114,6 +114,7 @@ export function BarberPerformanceView({ token, who, place, onBack, extra, onProf
           <b className="text-[17px] tabular-nums">{peso(data.unclaimedOwner)}</b>
         </section>
       ) : null}
+      {onHistory ? <Button className="mt-3" fullWidth variant="secondary" leadingIcon={<History size={18} strokeWidth={1.75} />} onClick={onHistory}>History</Button> : null}
       {extra}
     </main>
   );

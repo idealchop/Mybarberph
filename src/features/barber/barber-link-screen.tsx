@@ -12,7 +12,7 @@ import { parseTicketCode } from "@/lib/ticket-code";
 import { Avatar, Input } from "@river-apps/ui";
 import { Button } from "@/components/common/button";
 import { OfflineBanner, SavedOfflineTag } from "@/components/common/offline-banner";
-import { BarChart3, CalendarDays, Check, ChevronLeft, ChevronRight, History, Loader2, Lock, Navigation, Plus, ScanLine, Smartphone } from "lucide-react";
+import { BarChart3, CalendarDays, Check, ChevronLeft, ChevronRight, Lock, Navigation, Plus, ScanLine, Smartphone } from "lucide-react";
 import { cn } from "@river-apps/ui";
 import { Icon3d, InstallPanel } from "@/components/pwa/install-panel";
 
@@ -23,11 +23,12 @@ import { barberRecoveryView } from "@/lib/barber-link-status";
 import { retryBarberCloud, startBarberCloud, useCloud } from "@/lib/cloud";
 import { BarberLinkRecovery } from "./barber-link-recovery";
 import {
-  acceptOnChair, elapsedLabel, patchRequest, refCode, requestLocation, seatWalkInOnChair, statusLabel, useChairRequests,
+  acceptOnChair, elapsedLabel, markDone, patchRequest, refCode, requestLocation, seatWalkInOnChair, statusLabel, useChairRequests,
   type ChairRequest,
 } from "@/lib/chair-bookings";
+import { lockedAmount } from "@/lib/menu-amount";
 import { chairBarberName, normalizeChairList } from "@/lib/shop-chairs";
-import { countToday, cutBarberId, manilaYmd } from "@/lib/cut-count";
+import { cutBarberId, manilaYmd } from "@/lib/cut-count";
 import { addDays, asOfLabel, dayLabel, dayOf, earningsOf, historyRow, HISTORY_REFRESH_MS } from "@/lib/barber-history";
 import { ClaimTag, dayClaimState } from "@/components/transactions/claim-tag";
 import { peso } from "@/lib/format";
@@ -64,19 +65,6 @@ function visitOffer(row: ChairRequest, haircut: ShopHaircut, treatments: ShopTre
   };
 }
 
-function OfferIcons({ haircut, extras, onDark }: { haircut: ShopHaircut; extras: ShopTreatment[]; onDark?: boolean }) {
-  return (
-    <span className="flex shrink-0 items-center">
-      <BarberIcon name={haircut.icon} size={44} title={haircut.name} />
-      {extras.map((treatment) => (
-        <span key={treatment.id} className={onDark ? "-ml-2 rounded-full bg-ink" : "-ml-2 rounded-full bg-surface"}>
-          <BarberIcon name={treatment.icon} size={32} title={treatment.name} />
-        </span>
-      ))}
-    </span>
-  );
-}
-
 function WaitingCard({
   row, busy, haircut, treatments, onAccept,
 }: {
@@ -87,19 +75,29 @@ function WaitingCard({
   onAccept: () => void;
 }) {
   const offer = visitOffer(row, haircut, treatments);
+  const who = barberWho(row.customerLabel || row.contact || "Customer");
+  const phone = row.contact && row.contact !== row.customerLabel ? row.contact : "";
   return (
-    <li className="rounded-card bg-surface px-3 py-3 shadow-card">
-      <div className="flex items-center gap-3">
-        <OfferIcons haircut={haircut} extras={offer.extras} />
-        <div className="min-w-0 flex-1">
-          <b className="block truncate text-[16px]">{barberWho(row.customerLabel || row.contact)}</b>
+    <li className="rounded-card bg-surface px-3.5 pb-3.5 pt-3 text-ink shadow-card">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <b className="block truncate text-[15.5px]">{who}</b>
           <p className="mt-0.5 truncate text-[13px] font-medium text-muted">{offer.label} · {row.slotLabel}</p>
-          <p className="mt-0.5 text-[12.5px] font-semibold text-muted">{row.ref}</p>
+          {phone ? <p className="mt-0.5 truncate text-[13px] font-medium text-muted">{phone}</p> : null}
         </div>
+        <span className="inline-flex h-[22px] flex-none items-center rounded-pill bg-ink px-2 text-[11.5px] font-bold text-on-ink">New</span>
       </div>
+      <p className="mt-2 text-[13px] font-semibold text-muted">{row.price ? `${row.ref} · ${peso(row.price)}` : row.ref}</p>
       <Button className="mt-3" size="sm" fullWidth loading={busy} onClick={onAccept}>Accept</Button>
     </li>
   );
+}
+
+/** Stops the timer on this phone immediately, then confirms the haircut (cash, no tip). */
+function finishCut(row: ChairRequest, haircut: ShopHaircut, treatments: ShopTreatment[]) {
+  const onlinePaid = Boolean(row.paid) && (row.payMethod === "online" || (!row.payMethod && row.payWhere === "online"));
+  markDone(row.id, onlinePaid ? undefined : { price: lockedAmount(row, [haircut, ...treatments]), paid: true, method: "cash" });
+  completeCut(row, { instant: true });
 }
 
 function ActiveCard({
@@ -114,7 +112,6 @@ function ActiveCard({
 }) {
   const offer = row ? visitOffer(row, haircut, treatments) : null;
   const [picking, setPicking] = useState(false);
-  const [busy, setBusy] = useState(false);
   const elapsed = row?.startedAt ? elapsedLabel(row.startedAt, now) : "";
   const who = row ? (customerName(row) || row.contact || "Customer") : "";
   const clockNow = new Date(now).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
@@ -127,17 +124,16 @@ function ActiveCard({
         {row ? null : <h2 className="mt-2 max-w-full truncate text-center text-[40px] font-extrabold leading-none tracking-[-0.04em]">The chair is open</h2>}
         {row ? (
           <div className={tile}>
-            <button type="button" aria-label={`${who}. Tap to complete`} disabled={busy} onClick={() => { if (busy) return; setBusy(true); window.setTimeout(() => completeCut(row, { instant: true }), 500); }} className="absolute inset-0 flex flex-col items-center pt-6 active:bg-white/10 disabled:opacity-100">
+            <button type="button" aria-label={`${who}. Tap to complete`} onClick={() => finishCut(row, haircut, treatments)} className="absolute inset-0 z-10 flex touch-manipulation flex-col items-center pt-6 active:bg-white/10">
               <span className="relative text-[44px] font-extrabold leading-none tracking-[-0.04em] tabular-nums">
                 {elapsed}
                 <span className="sr-only"> in progress</span>
               </span>
               <span className="relative mt-1 text-[13px] font-semibold text-on-ink-muted">tap to complete</span>
               <SavedOfflineTag id={row.id} onDark />
-              {/* eslint-disable-next-line @next/next/no-img-element -- decorative pre-sized local WebP */}
-              <img src="/barber-hero.webp" alt="" width={340} height={326} className={art} />
             </button>
-            {busy ? <span className="absolute inset-0 z-20 flex items-center justify-center bg-black/35" role="status" aria-label="Completing"><Loader2 size={32} className="animate-spin" /></span> : null}
+            {/* eslint-disable-next-line @next/next/no-img-element -- decorative pre-sized local WebP */}
+            <img src="/barber-hero.webp" alt="" width={340} height={326} className={`${art} z-0`} />
           </div>
         ) : (
           <button type="button" aria-label="00:00. Tap to start customer" onClick={onWalkIn} className={`${tile} touch-manipulation transition-[transform,background-color] hover:bg-white/20 active:scale-[0.98] active:bg-white/10`}>
@@ -147,7 +143,7 @@ function ActiveCard({
             <img src="/barber-hero.webp" alt="" width={340} height={326} className={art} />
           </button>
         )}
-        {row && !row.home && treatments.length && !busy ? (
+        {row && !row.home && treatments.length ? (
           <button type="button" onClick={() => setPicking(true)} className="mt-4 inline-flex h-10 items-center gap-1.5 rounded-full bg-white/15 px-4 text-[14px] font-bold text-on-ink ring-1 ring-white/30 active:bg-white/25">
             <Plus size={16} strokeWidth={2.25} aria-hidden />
             Add other service
@@ -254,8 +250,6 @@ export function BarberLinkScreen({ token }: { token: string }) {
   const done = rows
     .filter((row) => row.status === "done" && mine(row) && row.completedAt)
     .sort((a, b) => (b.completedAt ?? 0) - (a.completedAt ?? 0));
-  const doneToday = countToday(done);
-
   const placeName = shopsLoc.enabled ? shopsLoc.branches.find((b) => b.id === placeId)?.name ?? "" : "";
   if (install) {
     return (
@@ -273,8 +267,6 @@ export function BarberLinkScreen({ token }: { token: string }) {
       <ChevronRight size={18} className="flex-none text-subtle" aria-hidden />
     </button>
   );
-  if (perf && showProfile) return <BarberProfileView token={token} who={chairBarberName(chair)} place={placeName} onBack={() => setShowProfile(false)} />;
-  if (perf) return <BarberPerformanceView onProfile={() => setShowProfile(true)} token={token} who={chairBarberName(chair)} place={placeName} onBack={() => setPerf(false)} extra={installCard} />;
   if (history) {
     return (
       <ChairHistory
@@ -289,6 +281,8 @@ export function BarberLinkScreen({ token }: { token: string }) {
       />
     );
   }
+  if (perf && showProfile) return <BarberProfileView token={token} who={chairBarberName(chair)} place={placeName} onBack={() => setShowProfile(false)} />;
+  if (perf) return <BarberPerformanceView onProfile={() => setShowProfile(true)} onHistory={() => setHistory(true)} token={token} who={chairBarberName(chair)} place={placeName} onBack={() => setPerf(false)} extra={installCard} />;
 
   const live = Boolean(current);
   return (
@@ -375,46 +369,30 @@ export function BarberLinkScreen({ token }: { token: string }) {
         </section>
       ) : null}
 
-      {/* v1.0.28: hidden while a haircut is active; `current` is live (realtime rows), so this toggles without a reload. */}
-      {showWaitingAndHistory(current) ? (<>
+      {showWaitingAndHistory(current) && waiting.length > 0 ? (
       <section className="mt-5">
         <h2 className="px-1 text-[12.5px] font-extrabold text-on-ink-muted">Waiting</h2>
-        {waiting.length === 0 ? (
-          <div className="mt-2 flex flex-col items-center rounded-card bg-surface px-4 py-6 text-center shadow-card">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/icons3d/barbers/128/waiting-area.webp" alt="" width={52} height={52} className="size-[52px] object-contain drop-shadow-[0_6px_10px_rgba(0,0,0,0.12)]" />
-            <b className="mt-2 text-[14.5px]">No one waiting</b>
-            <span className="text-[12.5px] font-semibold text-muted">New customers and online bookings show up here.</span>
-          </div>
-        ) : (
-          <ul className="mt-2 flex flex-col gap-3">
-            {waiting.map((row) => (
-              <WaitingCard
-                key={row.id}
-                row={row}
-                busy={Boolean(current)}
-                haircut={haircut}
-                treatments={treatments}
-                onAccept={() => {
-                  if (current) {
-                    setNote("Finish your current haircut first.");
-                    return;
-                  }
-                  const sat = acceptOnChair(row.id, chair.label, placeId);
-                  setNote(sat ? "" : `You already have a customer.`);
-                }}
-              />
-            ))}
-          </ul>
-        )}
+        <ul className="mt-2 flex flex-col gap-3">
+          {waiting.map((row) => (
+            <WaitingCard
+              key={row.id}
+              row={row}
+              busy={Boolean(current)}
+              haircut={haircut}
+              treatments={treatments}
+              onAccept={() => {
+                if (current) {
+                  setNote("Finish your current haircut first.");
+                  return;
+                }
+                const sat = acceptOnChair(row.id, chair.label, placeId);
+                setNote(sat ? "" : `You already have a customer.`);
+              }}
+            />
+          ))}
+        </ul>
       </section>
-
-      <Button className="mt-6" fullWidth variant="secondary" leadingIcon={<History size={18} strokeWidth={1.75} />} onClick={() => setHistory(true)}>
-        {/* Count = this barber's finished cuts TODAY (Manila), the same number as the owner's Sales > Today.
-            It used to be every loaded finished cut, all days (v1.0.19 fix). */}
-        History{doneToday ? ` · ${doneToday} today` : ""}
-      </Button>
-      </>) : null}
+      ) : null}
       </>
       )}
     </main>

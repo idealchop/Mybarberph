@@ -157,11 +157,30 @@ function openQueue() {
   wireQueue();
 }
 function publishQueue() { set({ queued: queue?.ids() ?? [] }); }
-/** Server rows, plus a customer this phone just started that the server has not answered for yet. */
+const STATUS_RANK: Record<string, number> = { requested: 0, accepted: 1, in_chair: 2, done: 3, declined: 3 };
+
+/**
+ * A save this phone has not heard back for yet stays on screen.
+ * A poll that still has the haircut in the chair must not restart a timer this phone just finished.
+ */
+export function preferInflightRows(server: ChairRequest[], local: ChairRequest[], inflightIds: ReadonlySet<string>): ChairRequest[] {
+  if (!inflightIds.size) return server;
+  const mine = new Map(local.filter((b) => inflightIds.has(b.id)).map((b) => [b.id, b]));
+  if (!mine.size) return server;
+  const seen = new Set<string>();
+  const merged = server.map((b) => {
+    seen.add(b.id);
+    const held = mine.get(b.id);
+    if (!held) return b;
+    return (STATUS_RANK[held.status] ?? 0) >= (STATUS_RANK[b.status] ?? 0) ? held : b;
+  });
+  for (const b of mine.values()) if (!seen.has(b.id)) merged.push(b);
+  return merged.sort((a, b) => b.createdAt - a.createdAt);
+}
+
+/** Server rows, plus a customer this phone just started or finished that the server has not answered for yet. */
 function keepInflight(rows: ChairRequest[]) {
-  const ids = new Set(rows.map((b) => b.id));
-  const extra = snap.bookings.filter((b) => inflight.has(b.id) && !ids.has(b.id));
-  return extra.length ? [...extra, ...rows].sort((a, b) => b.createdAt - a.createdAt) : rows;
+  return preferInflightRows(rows, snap.bookings, new Set(inflight.keys()));
 }
 function withQueued(rows: ChairRequest[]) {
   const q = queue?.list() ?? [];
@@ -448,8 +467,11 @@ function sendBooking(row: ChairRequest) {
       // The server's copy wins (price filled in, out-of-order write refused, barber stamped).
       if (!slot.next && res?.booking) {
         const saved = res.booking;
-        const has = snap.bookings.some((b) => b.id === saved.id);
-        set({ bookings: has ? snap.bookings.map((b) => (b.id === saved.id ? saved : b)) : [saved, ...snap.bookings].sort((a, b) => b.createdAt - a.createdAt) });
+        const local = snap.bookings.find((b) => b.id === saved.id);
+        // A late answer for "in the chair" must not undo a finish this phone already saved.
+        const next = local && (STATUS_RANK[local.status] ?? 0) > (STATUS_RANK[saved.status] ?? 0) ? local : saved;
+        const has = snap.bookings.some((b) => b.id === next.id);
+        set({ bookings: has ? snap.bookings.map((b) => (b.id === next.id ? next : b)) : [next, ...snap.bookings].sort((a, b) => b.createdAt - a.createdAt) });
       }
     })
     .catch((e: Error & { status?: number }) => {

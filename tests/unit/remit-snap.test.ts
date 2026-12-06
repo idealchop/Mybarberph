@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildRemitSnap, forgetVisit, mergeRemitSnap, poolOf, type SnapClaim, type SnapVisit } from "@/lib/remit-snap";
+import { buildRemitSnap, forgetVisit, forgetVisits, mergeRemitSnap, poolOf, type SnapClaim, type SnapVisit } from "@/lib/remit-snap";
 
 const oldVisit: SnapVisit = { id: "old", status: "done", paid: true, payMethod: "cash", price: 10000, barberId: "b-jery", locationId: "home", completedAt: Date.parse("2026-07-01T02:00:00Z"), updatedAt: Date.parse("2026-07-01T02:00:00Z"), createdAt: Date.parse("2026-07-01T01:00:00Z") };
 const today: SnapVisit = { id: "today", status: "done", paid: true, payMethod: "cash", price: 40000, barberId: "b-jery", locationId: "home", completedAt: Date.parse("2026-11-09T02:00:00Z"), updatedAt: Date.parse("2026-11-09T02:00:00Z"), createdAt: Date.parse("2026-11-09T01:00:00Z") };
@@ -35,6 +35,14 @@ describe("remit snap", () => {
     expect(gone.snap.claims[0]?.bookingIds).toEqual(["old"]);
     expect(gone.snap.claims[0]?.amount).toBe(10000);
     expect(gone.snap.claims[0]?.ownerShare).toBe(5000);
+  });
+
+  it("forgetting every saved visit leaves nothing to claim", () => {
+    const snap = buildRemitSnap([oldVisit, today], []);
+    const gone = forgetVisits(snap, ["old", "today", "missing"]);
+    expect(gone.changed).toBe(true);
+    expect(gone.snap.pool).toEqual([]);
+    expect(forgetVisits(gone.snap, ["old"]).changed).toBe(false);
   });
 
   it("an edit to a finished visit replaces that visit and leaves the other days", () => {

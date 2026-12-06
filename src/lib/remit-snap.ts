@@ -111,6 +111,18 @@ export function mergeRemitSnap(snap: RemitSnap, bookings: SnapVisit[], claims: S
  * A deleted sale leaves To claim and any claim that listed it.
  * `taken` is that sale's price and the owner's share, subtracted from the claim totals.
  */
+/** Drop every listed id from the pool and from any claim that named it. */
+export function forgetVisits(snap: RemitSnap, ids: Iterable<string>): { snap: RemitSnap; changed: boolean } {
+  let next = snap;
+  let changed = false;
+  for (const id of ids) {
+    const r = forgetVisit(next, id);
+    next = r.snap;
+    changed = changed || r.changed;
+  }
+  return { snap: next, changed };
+}
+
 export function forgetVisit(snap: RemitSnap, id: string, taken: { price: number; ownerShare: number } = { price: 0, ownerShare: 0 }): { snap: RemitSnap; changed: boolean } {
   const pool = snap.pool.filter((v) => v.id !== id);
   let changed = pool.length !== snap.pool.length;

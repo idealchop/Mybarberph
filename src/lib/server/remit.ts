@@ -7,7 +7,7 @@ import type { ChairRequest } from "@/lib/booking-types";
 import { loadState, shopRef } from "./shops";
 import { cutBarberId, cutBarberName } from "@/lib/cut-count";
 import { CLAIM_RULE, claimIndex, isClaimable } from "@/lib/claim-rule";
-import { buildRemitSnap, forgetVisit, mergeRemitSnap, readRemitSnap, remitStamp, writeRemitSnap, type SnapClaim, type SnapVisit } from "./remit-snap";
+import { buildRemitSnap, forgetVisit, forgetVisits, mergeRemitSnap, POOL_CHECK_MS, readRemitSnap, remitStamp, touchPoolCheck, writeRemitSnap, type SnapClaim, type SnapVisit } from "./remit-snap";
 
 type Chair = { id: string; label: string; barberId?: string; barberName?: string; locationId?: string; sharePct?: number | null; shareSet?: boolean };
 export interface RemitClaim { id: string; barberId: string; barberName: string; locationId: string; amount: number; bookingIds: string[]; from: number; to: number; claimedAt: number; claimedBy: string;
@@ -90,12 +90,20 @@ async function loadFresh(shopId: string): Promise<RemitLoaded> {
   return settled;
 }
 
-/**
- * Poll path. Reads the snap plus visits/claims changed since it was built.
- * Old unclaimed days stay in the snap, so they are not re-read and cannot fall off.
- */
+/** Booking ids in the saved pool whose documents are already gone. A delete does not show up in the updatedAt poll. */
+async function missingBookingIds(shopId: string, ids: string[]): Promise<string[]> {
+  const col = shopRef(shopId).collection("bookings");
+  const missing: string[] = [];
+  for (let i = 0; i < ids.length; i += 100) {
+    const slice = ids.slice(i, i + 100);
+    const docs = await col.firestore.getAll(...slice.map((id) => col.doc(id)));
+    docs.forEach((d, n) => { if (!d.exists) missing.push(slice[n]!); });
+  }
+  return missing;
+}
+
 async function loadFast(shopId: string): Promise<RemitLoaded> {
-  const seenGen = (await remitStamp(shopId)).gen;
+  const stamp = await remitStamp(shopId);
   const stored = await readRemitSnap(shopId);
   if (!stored) return loadFresh(shopId);
   const [bookSnap, claimSnap, state, adjustSnap] = await Promise.all([
@@ -107,10 +115,34 @@ async function loadFast(shopId: string): Promise<RemitLoaded> {
   const bookings = bookSnap.docs.map(asVisit);
   const changedClaims = claimSnap.docs.map((d) => ({ ...(d.data() as RemitClaim), id: (d.data() as RemitClaim).id || d.id }));
   const merged = mergeRemitSnap(stored, bookings as SnapVisit[], changedClaims as SnapClaim[]);
-  if (merged.changed) await writeRemitSnap(shopId, merged.snap, { seenGen }).catch((e) => console.error("[remit-snap] write failed", (e as Error).message));
-  const snap = merged.snap;
+  let snap = merged.snap;
+  let pruned = false;
+  const due = !stamp.poolCheckedAt || Date.now() - stamp.poolCheckedAt >= POOL_CHECK_MS;
+  if (due && snap.pool.length) {
+    const gone = await missingBookingIds(shopId, snap.pool.map((v) => v.id));
+    if (gone.length) {
+      snap = forgetVisits(snap, gone).snap;
+      pruned = true;
+    }
+  }
   const chairs = JSON.parse(state["barbers.shop-chairs"] || "[]") as Chair[];
-  const adjusts = adjustSnap.docs.map((d) => d.data() as ClaimAdjustment);
+  let adjusts = adjustSnap.docs.map((d) => d.data() as ClaimAdjustment);
+  if (pruned) {
+    const open = openByDay(snap.pool as ChairRequest[], chairs);
+    const stale = adjusts.filter((a) => (open.get(adjustKey(a.barberId, a.locationId, a.day)) ?? 0) <= 0);
+    if (stale.length) {
+      const batch = shopRef(shopId).firestore.batch();
+      for (const a of stale) batch.delete(shopRef(shopId).collection("claimAdjusts").doc(adjustDocId(a.barberId, a.locationId, a.day)));
+      await batch.commit();
+      const drop = new Set(stale.map((a) => adjustKey(a.barberId, a.locationId, a.day)));
+      adjusts = adjusts.filter((a) => !drop.has(adjustKey(a.barberId, a.locationId, a.day)));
+    }
+  }
+  if (pruned || merged.changed) {
+    await writeRemitSnap(shopId, snap, { seenGen: stamp.gen, bumpGen: pruned, ...(due ? { poolCheckedAt: Date.now() } : {}) }).catch((e) => console.error("[remit-snap] write failed", (e as Error).message));
+  } else if (due) {
+    await touchPoolCheck(shopId).catch((e) => console.error("[remit-snap] check failed", (e as Error).message));
+  }
   // `done` here is the open pool (listed visits are on the claims). Save/Claim call loadFresh and see every visit.
   return settle(snap.pool as ChairRequest[], snap.claims as RemitClaim[], chairs, adjusts);
 }

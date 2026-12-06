@@ -414,7 +414,7 @@ export async function deleteBooking(shopId: string, id: string) {
   await ref.delete();
   await bumpQueueRev(shopId);
   if (prev) {
-    await (await import("./remit")).dropDeletedVisit(shopId, prev);
+    await (await import("./remit")).dropDeletedVisit(shopId, { ...prev, id });
     await (await import("./activity")).logActivity(shopId, { type: "booking_deleted", actor: OWNER, locationId: prev.locationId || "home", ref: prev.ref, text: deleteSummary(prev) });
   }
 }

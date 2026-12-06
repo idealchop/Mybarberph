@@ -41,7 +41,8 @@
         "vendor/river-maps/sprites",
         "vendor/river-maps/style",
         "vendor/river-maps/docs"
-      ]
+      ],
+      "alwaysDeployFromSource": true
     },
     {
       "backendId": "barbers-ph",
@@ -66,7 +67,8 @@
         "vendor/river-maps/sprites",
         "vendor/river-maps/style",
         "vendor/river-maps/docs"
-      ]
+      ],
+      "alwaysDeployFromSource": true
     }
   ],
   "hosting": [

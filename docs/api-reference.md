@@ -28,7 +28,7 @@ Every error is `{ "error": "<human message>", "code": "<ErrorCode>" }` (`apiErro
 | `GET /api/community` | newest 60 posts |
 | `GET /api/river/v1/shops` | `?limit=` ≤ 100 (default 50), of up to 500 listed shops; `lat,lng,radiusKm` |
 | `GET /api/shop/sales-rows` | `?days=` 1–3650 (default 28), `?full=1` for whole docs, `?rev=` returns `{ unchanged: true }` when the shop queue has not changed. `?tail=1` with a saved copy re-reads only the last two Manila days. Cap is `max(12000, days × 1000)` up to 150,000. Aggregation input, not a UI list |
-| `GET /api/shop/remit-claims` | To Claim from `private/remitSnap` plus visits/claims changed since the snap. `?stamp=` and `?gen=` return `{ unchanged: true }` when that snap has not moved. Deleting a sale removes it from the snap and from the claim that listed it. The snap is built from every finished visit (no 8,000 cap) on first read and on Save / Claim |
+| `GET /api/shop/remit-claims` | To Claim from `private/remitSnap` plus visits/claims changed since the snap. `?stamp=` and `?gen=` return `{ unchanged: true }` when that snap has not moved. Deleting a sale removes it from the snap and from the claim that listed it. A snap that still lists a deleted booking is corrected on the next To claim read, and a saved To claim edit for a day with nothing left is dropped. The snap is built from every finished visit (no 8,000 cap) on first read and on Save / Claim |
 | `GET /api/barber/:token` | own visits (newest 200) + open ones waiting at the barber's location |
 
 ## Owner (Firebase ID token, `Authorization: Bearer`)
