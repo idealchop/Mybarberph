@@ -1,4 +1,5 @@
 "use client";
+import { visitOnLink } from "@/lib/barber-locations";
 import { showWaitingAndHistory } from "@/lib/barber-home";
 import { completeCut } from "@/components/transactions/complete-flow";
 import { TransactionSheet } from "@/components/transactions/transaction-sheet";
@@ -216,6 +217,10 @@ export function BarberLinkScreen({ token }: { token: string }) {
   const chair = chairPreview;
   const allowance = useWalkInAllowance(chair?.locationId || HOME_LOCATION_ID);
   const starting = useRef(false);
+  const liveHere = Boolean(chair && rows.some((row) => row.status === "in_chair" && row.chairLabel === chair.label && requestLocation(row) === (chair.locationId || HOME_LOCATION_ID)));
+  useEffect(() => {
+    if (liveHere) starting.current = false;
+  }, [liveHere]);
   useEffect(() => {
     const on = (e: Event) => setNote((e as CustomEvent<string>).detail);
     window.addEventListener("barbers-booking-gone", on);
@@ -237,10 +242,8 @@ export function BarberLinkScreen({ token }: { token: string }) {
   const placeId = chair.locationId || HOME_LOCATION_ID;
   const here = (row: ChairRequest) => requestLocation(row) === placeId;
   const myId = chair.barberId || chair.id;
-  // Same "whose cut" rule as the owner's Sales and Profit report (src/lib/cut-count.ts).
-  const mine = (row: ChairRequest) => here(row) && cutBarberId(row, chairs) === myId;
+  // Finished work stays with this link after a move. Waiting and the live cut stay at the current place.
   const current = rows.find((row) => row.status === "in_chair" && row.chairLabel === chair.label && here(row));
-  if (current) starting.current = false;
   const waiting = rows
     .filter((row) => here(row) && !row.home && (row.status === "requested" || row.status === "accepted") && !row.chairLabel)
     .sort((a, b) => a.createdAt - b.createdAt);
@@ -248,7 +251,7 @@ export function BarberLinkScreen({ token }: { token: string }) {
     .filter((row) => here(row) && row.home && (row.status === "requested" || row.status === "accepted" || row.status === "in_chair") && (!row.barberId || row.barberId === myId))
     .sort((a, b) => (a.scheduledAt ?? a.createdAt) - (b.scheduledAt ?? b.createdAt));
   const done = rows
-    .filter((row) => row.status === "done" && mine(row) && row.completedAt)
+    .filter((row) => row.status === "done" && visitOnLink(row.locationId, chair) && cutBarberId(row, chairs) === myId && row.completedAt)
     .sort((a, b) => (b.completedAt ?? 0) - (a.completedAt ?? 0));
   const placeName = shopsLoc.enabled ? shopsLoc.branches.find((b) => b.id === placeId)?.name ?? "" : "";
   if (install) {

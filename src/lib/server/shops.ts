@@ -1,3 +1,4 @@
+import { rememberLeftLocation, visitOnLink } from "@/lib/barber-locations";
 import { sharePct } from "@/lib/income-split";
 import { deleteSummary, editChanges } from "@/lib/edit-log";
 import { MANUAL_SOURCE, manualPayError, manualTimeError } from "@/lib/manual-record";
@@ -310,14 +311,15 @@ const RANK: Record<string, number> = { requested: 0, accepted: 1, in_chair: 2, d
 /** Saves one booking. `barber` stamps the chair link's barber (a link can't claim another barber). */
 export async function putBooking(shopId: string, row: Partial<ChairRequest>, barber?: { barberId: string; barberName: string; locationId?: string }) {
   const clean = cleanBooking(shopId, row);
+  const ref = shopRef(shopId).collection("bookings").doc(clean.id);
+  const prev = (await ref.get()).data() as ChairRequest | undefined;
   if (barber) {
     clean.barberId = barber.barberId;
     clean.barberName = barber.barberName;
-    // A chair link only works its own shop's queue.
-    clean.locationId = barber.locationId || "home";
+    // A new visit is where this link works now. A visit already saved keeps the place it was worked,
+    // so moving the barber does not move that cash, and a claim at the old place still finds it.
+    clean.locationId = prev ? (prev.locationId || "home") : (barber.locationId || "home");
   }
-  const ref = shopRef(shopId).collection("bookings").doc(clean.id);
-  const prev = (await ref.get()).data() as ChairRequest | undefined;
   let shopDoc: Promise<ShopDoc | undefined> | null = null;
   const getShopDoc = () => (shopDoc ??= shopRef(shopId).get().then((d) => d.data() as ShopDoc | undefined));
   // Barber links can't change the amount: it is the menu price, whatever the client sent.
@@ -425,27 +427,31 @@ export async function findBookingByRef(shopId: string, ref: string) {
 }
 
 /** The barber on a chair link: id, name and shop location, from the shop's chairs. */
-export type LinkBarber = { barberId: string; barberName: string; locationId?: string; chairLabel?: string };
+export type LinkBarber = { barberId: string; barberName: string; locationId?: string; chairLabel?: string; priorLocationIds?: string[] };
 
 export async function linkBarber(shopId: string, chairId: string): Promise<LinkBarber | undefined> {
-  const chairs = JSON.parse((await loadState(shopId, ["barbers.shop-chairs"]))["barbers.shop-chairs"] || "[]") as { id: string; barberId?: string; barberName?: string; label?: string; locationId?: string }[];
+  const chairs = JSON.parse((await loadState(shopId, ["barbers.shop-chairs"]))["barbers.shop-chairs"] || "[]") as { id: string; barberId?: string; barberName?: string; label?: string; locationId?: string; priorLocationIds?: string[] }[];
   const c = chairs.find((x) => x.id === chairId);
   if (!c) return undefined;
-  return { barberId: c.barberId || c.id, barberName: (c.barberName || "").trim() || c.label || "Barber", locationId: c.locationId, chairLabel: c.label };
+  return { barberId: c.barberId || c.id, barberName: (c.barberName || "").trim() || c.label || "Barber", locationId: c.locationId, chairLabel: c.label, priorLocationIds: c.priorLocationIds };
 }
 
 const OPEN_STATUSES = new Set(["requested", "accepted"]);
 
 /**
  * What a barber link may see and change (Jimboy, 2026-10-19: a link only works its own bookings).
- * - "own": the visit's barberId is this barber (shared rule, src/lib/cut-count.ts; no chair/seat fallback).
- * - "open": an unassigned visit still waiting at this barber's location. It stays visible so the barber can
+ * - "own": the visit's barberId is this barber (shared rule, src/lib/cut-count.ts; no chair/seat fallback),
+ *   at this link's current location or a location this link has left.
+ * - "open": an unassigned visit still waiting at this barber's current location. It stays visible so the barber can
  *   accept it from Waiting; the first write stamps this barber on it, and then it's theirs only.
- * Anything else (another barber's visit, another location, an unassigned visit already started or finished) is hidden.
+ * Anything else (another barber's visit, a location where this barber still has another link, an unassigned visit already started or finished) is hidden.
  */
 export function barberAccess(b: ChairRequest, me: LinkBarber): "own" | "open" | null {
+  // Own work stays visible after a move: this link's current place, and places this link has left.
+  // Another barber's visit, or this barber's other link (a place they still work), stays hidden.
+  if (b.barberId && cutBarberId(b) === me.barberId && visitOnLink(b.locationId, me)) return "own";
   if ((b.locationId || "home") !== (me.locationId || "home")) return null;
-  if (b.barberId) return cutBarberId(b) === me.barberId ? "own" : null;
+  if (b.barberId) return null;
   return OPEN_STATUSES.has(b.status) ? "open" : null;
 }
 
@@ -540,7 +546,7 @@ export type BarberSelfPatch = Partial<Record<(typeof BARBER_SELF_FIELDS)[number]
 /** A barber sent a value the shop does not allow. The route answers 400. */
 export class BarberInputError extends Error {}
 
-type SelfChair = { id: string; barberId?: string; barberName?: string; locationId?: string; number?: number } & Record<string, unknown>;
+type SelfChair = { id: string; barberId?: string; barberName?: string; locationId?: string; number?: number; priorLocationIds?: string[] } & Record<string, unknown>;
 
 /** Shop places a barber may move to. The first shop (`home`) is always allowed. Other ids only when multiple shops are on. */
 function shopLocationIds(raw: string | undefined): { ids: Set<string>; name: (id: string) => string } {
@@ -607,11 +613,12 @@ export async function updateBarberSelf(shopId: string, chairId: string, patch: B
       const taken = chairs.find((c) => c.id !== chairId && (c.barberId || c.id) !== bid && (c.locationId || "home") === locationId && (c.barberName || "").trim().toLowerCase() === name);
       if (taken) throw new BarberInputError(`${patch.barberName || me.barberName || "This barber"} is already at that location.`);
       const number = chairs.filter((c) => c.id !== chairId && (c.locationId || "home") === locationId).reduce((max, c) => Math.max(max, typeof c.number === "number" ? c.number : 0), 0) + 1;
+      const priorLocationIds = rememberLeftLocation(me.priorLocationIds, currentLoc, locationId);
       movedTo = places?.name(locationId) || locationId;
       const next = chairs.map((c) => {
         if ((c.barberId || c.id) !== bid) return c;
         if (c.id !== chairId) return { ...c, ...profile };
-        return { ...c, ...profile, locationId, number };
+        return { ...c, ...profile, locationId, number, priorLocationIds };
       });
       who = patch.barberName || before || "A barber";
       tx.set(ref, { json: JSON.stringify(next), updatedAt: Date.now() });

@@ -8,9 +8,10 @@ import { loadState, shopRef } from "./shops";
 import { claimedBookingIds } from "./remit";
 import { claimIndex, type ClaimDoc } from "@/lib/claim-rule";
 import { historyRow } from "@/lib/barber-history";
+import { linkLocationIds } from "@/lib/barber-locations";
 import { cutBarberId, cutBarberName, isFinishedCut } from "@/lib/cut-count";
 
-type Chair = { id: string; label: string; barberId?: string; barberName?: string; locationId?: string; sharePct?: number | null; shareSet?: boolean };
+type Chair = { id: string; label: string; barberId?: string; barberName?: string; locationId?: string; priorLocationIds?: string[]; sharePct?: number | null; shareSet?: boolean };
 
 /**
  * Finished visits in [from, to). With a barberId, only that barber (needs the barberId+completedAt index).
@@ -81,14 +82,9 @@ export async function barberPerformance(shopId: string, q: { range?: string | nu
   ]);
   const chairs = JSON.parse(state["barbers.shop-chairs"] || "[]") as Chair[];
   const me = chairs.find((c) => c.id === q.chairId);
-  const myLoc = q.locationId || me?.locationId || "home";
-  const isMine = (b: ChairRequest) => {
-    const bl = b.locationId || "home";
-    // A link is one chair at one location: count only that location, as the link's Queue/History and the
-    // owner's per-location Sales do. (Before, a barber on chairs in two branches got both branches here.)
-    if (bl !== myLoc) return false;
-    return cutBarberId(b, chairs) === q.barberId;
-  };
+  // This link's current place, plus places this link has left. A second link that is still at the old place is not included.
+  const locs = new Set(me ? linkLocationIds(me, q.locationId) : [q.locationId || "home"]);
+  const isMine = (b: ChairRequest) => locs.has(b.locationId || "home") && cutBarberId(b, chairs) === q.barberId;
   const claims = claimSnap.docs.map((d) => d.data() as { id: string; amount: number; ownerShare?: number; bookingIds: string[]; claimedAt: number; locationId?: string }).sort((a, b) => b.claimedAt - a.claimedAt);
   const claimed = new Set(claims.flatMap((c) => c.bookingIds || []));
   const covers = claimIndex(claims as never as ClaimDoc[], chairs); // older cash-only claims cover that day's GCash
@@ -149,29 +145,31 @@ export async function barberPerformance(shopId: string, q: { range?: string | nu
  * ONE barber's finished cuts on ONE Manila day at ONE branch: the single source both the barber link History and
  * the owner's Weekly Profit day sheet read (v1.0.21), with the shared rule (src/lib/cut-count.ts).
  */
-export async function barberDayCuts(shopId: string, q: { date: string; barberId: string; locationId: string; chairId?: string }) {
+export async function barberDayCuts(shopId: string, q: { date: string; barberId: string; locationId: string; chairId?: string; locationIds?: string[] }) {
   const date = /^\d{4}-\d{2}-\d{2}$/.test(q.date) ? q.date : manilaYmd(Date.now());
   const from = Date.parse(`${date}T00:00:00+08:00`), end = from + 86_400_000;
+  const allowed = new Set(q.locationIds?.length ? q.locationIds : [q.locationId || "home"]);
   const [snap, state, claimed] = await Promise.all([
     completions(shopId, from, end, q.barberId),
     loadState(shopId, ["barbers.shop-chairs"]),
     claimedBookingIds(shopId).catch(() => new Set<string>()),
   ]);
   const chairs = JSON.parse(state["barbers.shop-chairs"] || "[]") as Chair[];
-  const me = chairs.find((c) => c.id === q.chairId) ?? chairs.find((c) => (c.barberId || c.id) === q.barberId && (c.locationId || "home") === q.locationId);
+  const me = chairs.find((c) => c.id === q.chairId) ?? chairs.find((c) => (c.barberId || c.id) === q.barberId && allowed.has(c.locationId || "home"));
   // Raw docs: older or partner-made visits can miss id/ref/serviceName; normalise so the History screen never crashes on one.
   const rows = snap.docs.map((d) => historyRow(d.id, d.data() as Partial<ChairRequest>))
-    .filter((b) => isFinishedCut(b) && (b.locationId || "home") === q.locationId && cutBarberId(b, chairs) === q.barberId)
+    .filter((b) => isFinishedCut(b) && allowed.has(b.locationId || "home") && cutBarberId(b, chairs) === q.barberId)
     .sort((a, b) => (b.completedAt ?? 0) - (a.completedAt ?? 0));
   return { date, sharePct: sharePct(me), rows, locked: rows.filter((r) => claimed.has(r.id)).map((r) => r.id) };
 }
 
 /** Barber link History for one day (the link's own barber and branch). */
 export async function barberHistory(shopId: string, q: { date: string; barberId: string; chairId: string; locationId?: string }) {
-  const state = q.locationId ? null : await loadState(shopId, ["barbers.shop-chairs"]);
-  const chairs = state ? (JSON.parse(state["barbers.shop-chairs"] || "[]") as Chair[]) : [];
-  const loc = q.locationId || chairs.find((c) => c.id === q.chairId)?.locationId || "home";
-  return barberDayCuts(shopId, { date: q.date, barberId: q.barberId, locationId: loc, chairId: q.chairId });
+  const state = await loadState(shopId, ["barbers.shop-chairs"]);
+  const chairs = JSON.parse(state["barbers.shop-chairs"] || "[]") as Chair[];
+  const chair = chairs.find((c) => c.id === q.chairId);
+  const locationIds = linkLocationIds(chair, q.locationId);
+  return barberDayCuts(shopId, { date: q.date, barberId: q.barberId, locationId: locationIds[0] || "home", locationIds, chairId: q.chairId });
 }
 
 /**
@@ -206,15 +204,16 @@ export async function barberProfile(shopId: string, q: { range?: string | null; 
   // that visit (stamped %, else current), tip kept separate; no phone/contact, no other barber's rows.
   const since = now - 366 * 86_400_000;
   const mineSnap = await completions(shopId, since, null, q.barberId);
-  const myPct = sharePct(chairs.find((c) => c.id === q.chairId));
-  const myLoc = q.locationId || chairs.find((c) => c.id === q.chairId)?.locationId || "home";
+  const linkChair = chairs.find((c) => c.id === q.chairId);
+  const myPct = sharePct(linkChair);
+  const locs = new Set(linkLocationIds(linkChair, q.locationId));
   const rows: BarberProfileRow[] = [];
   for (const d of mineSnap.docs) {
     const b = { ...(d.data() as ChairRequest), id: d.id };
-    if ((b.status !== "done" && b.status !== "declined") || (b.locationId || "home") !== myLoc || cutBarberId(b, chairs) !== q.barberId) continue;
+    if ((b.status !== "done" && b.status !== "declined") || !locs.has(b.locationId || "home") || cutBarberId(b, chairs) !== q.barberId) continue;
     const vp = visitPct(b, myPct), p = b.price || 0;
     rows.push({ id: b.id, status: b.status, price: vp == null ? p : splitIncome(p, vp).barber, tip: tipOf(b), completedAt: b.completedAt, createdAt: b.createdAt, updatedAt: b.updatedAt, startedAt: b.startedAt,
-      channel: b.channel, locationId: myLoc, barberId: q.barberId, serviceName: b.serviceName, rating: b.rating, feedback: b.feedback, customerLabel: b.customerLabel, home: (b as { home?: boolean }).home, paid: b.paid, payMethod: b.payMethod });
+      channel: b.channel, locationId: b.locationId || "home", barberId: q.barberId, serviceName: b.serviceName, rating: b.rating, feedback: b.feedback, customerLabel: b.customerLabel, home: (b as { home?: boolean }).home, paid: b.paid, payMethod: b.payMethod });
   }
   return {
     range, from, to, label: perf.label,

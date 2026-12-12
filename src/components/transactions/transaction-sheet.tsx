@@ -43,7 +43,6 @@ export function TransactionSheet({ row: initial, onClose, barber = false, locked
   const timeline: [string, number | undefined][] = [["Booked", row.createdAt], ["In service", row.startedAt], ["Done", row.completedAt]];
   const setPay = (patch: Partial<ChairRequest>) => patchRequest(row.id, patch, row);
   const readOnly = barber && locked;
-  const onLink = barber || useCloud().mode === "barber";
 
   return (
     <div className="fixed inset-0 z-[80] overflow-y-auto bg-canvas" role="dialog" aria-modal="true" aria-labelledby="txn-title">

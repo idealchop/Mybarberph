@@ -55,9 +55,9 @@ Every error is `{ "error": "<human message>", "code": "<ErrorCode>" }` (`apiErro
 
 | Method & path | Purpose |
 | :--- | :--- |
-| `GET /api/barber/:token` | Shop name, menu, chairs, locations, and **only this barber's visits** (newest 200) plus unassigned visits still waiting at their location. Unknown/replaced/turned-off token → `404` "This link was replaced or turned off." (links never expire) |
+| `GET /api/barber/:token` | Shop name, menu, chairs, locations, and **only this barber's visits** at this link's current location and at locations this link has left (newest 200) plus unassigned visits still waiting at their current location. Unknown/replaced/turned-off token → `404` "This link was replaced or turned off." (links never expire) |
 | `PATCH /api/barber/:token/profile` | Barber saves their own name, photo, mobile, email, and location. Location must be one of the shop's places; only this link's chair moves. Share %, Active and the menu are rejected. A haircut in progress blocks a move (`400`). Paired read: `GET /api/barber/:token` (chairs) |
-| `PUT /api/barber/:token/bookings/:id` | Create a walk-in, or update one of this barber's visits (or claim an open waiting one). Another barber's visit → `404` "This visit is with another barber." Server stamps `barberId` and location from the chair, and **overrides `price` with the menu total** of the visit's services (+ home fee; a visit paid online keeps its amount). |
+| `PUT /api/barber/:token/bookings/:id` | Create a walk-in, or update one of this barber's visits (or accept an open waiting one). Another barber's visit → `404` "This visit is with another barber." Server stamps `barberId`. A new visit is stamped with this link's current location. A visit already saved keeps the location where it was worked, including after this barber moves, so that cash stays claimable there. **Price** is the menu total of the visit's services (+ home fee; a visit paid online keeps its amount). |
 | `GET /api/barber/:token/sales` | `?range=` own sales |
 | `GET /api/barber/:token/performance` | `?range=&from=&to=` own performance |
 | `PUT /api/barber/:token/state/:key` | No keys allowed today → 400 |

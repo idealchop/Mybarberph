@@ -16,7 +16,7 @@ Barbers.ph has no staff accounts. A shop is owned by one Firebase user; barbers 
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | Read own shop, state, bookings (`GET /api/shop`) | ✅ | own visits only (+ open ones waiting at their location), menu, chairs (`GET /api/barber/:token`) | ❌ | ❌ | — |
 | Save app state (profile, menu, chairs, locations, community prefs, home service) | ✅ `PUT /api/shop/state/:key` | ❌ (`BARBER_KEYS` empty → 400) | ❌ | ❌ | — |
-| Create/update booking | ✅ `PUT /api/shop/bookings/:id` | ✅ own visits only (another barber's → 404); server stamps the barber and location, and saves the menu price whatever was sent (`PUT /api/barber/:token/bookings/:id`) | create only (`POST /api/public/bookings`) | create (`POST …/bookings`, `…/home-bookings`) | — |
+| Create/update booking | ✅ `PUT /api/shop/bookings/:id` | ✅ own visits at this link's current location and at locations this link has left (another barber's, or this barber's other link, → 404). Server stamps the barber. A new visit gets the current location; an existing visit keeps its location. Menu price is saved whatever was sent (`PUT /api/barber/:token/bookings/:id`) | create only (`POST /api/public/bookings`) | create (`POST …/bookings`, `…/home-bookings`) | — |
 | Delete booking | ✅ | ❌ | ❌ | ❌ | — |
 | Verify ticket code | ✅ `POST /api/shop/verify` | — | — | ✅ `POST …/verify` | — |
 | Sales, performance, activity, notifications | ✅ | own sales/performance only | ❌ | ❌ | — |
