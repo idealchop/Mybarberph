@@ -7,7 +7,7 @@
  * - Build assets, fonts, icons and images: stale-while-revalidate; a missing image gets a blank image, never "?".
  * - Install precaches the app shell, the offline page and every icon/image (public/sw-precache.json).
  * - Old caches are deleted on activate (cache names carry GEN and the build). */
-const GEN = "v51"; // v1.0.51: navigations open from the saved page at once (stale-while-revalidate)
+const GEN = "v55"; // v1.0.55
 const VERSION = new URL(self.location.href).searchParams.get("v") || "0";
 const PAGES = `bp-pages-${GEN}-${VERSION}`;
 const ASSETS = `bp-assets-${GEN}-${VERSION}`;

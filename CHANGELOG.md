@@ -2,6 +2,29 @@
 
 Built from the git history (newest first). `main` → PROD, `dev` → DEV (same commit, fast-forwarded).
 
+## 2026-12-13 — v1.0.55
+
+Claiming still works after a barber changes location.
+- A finished visit keeps the location where it was worked. A later save does not move that cash onto the barber's new location.
+- The link remembers places it has left, so those earnings stay visible and can be claimed there. A second link that is still working at the old place does not also count them.
+- Cash finished after the move stays at the new location and is claimed on its own.
+- Service worker (cache `v55`). App version is `1.0.55` (Settings and `/api/version` read it from `package.json`).
+
+## 2026-12-06 — v1.0.54
+
+- The running timer stops when it is tapped, so a refresh does not put a finished haircut back in progress.
+- To claim drops a deleted visit. History sits on My sales.
+
+## 2026-12-06 — v1.0.53
+
+- A walk-in is paid from the tap, including the first sync while offline. The app no longer offers an unpaid walk-in.
+- An open visit starts at 00:00 and keeps that start when the phone or the network is slow.
+
+## 2026-12-06 — v1.0.52
+
+- A barber can move their own link to a location the shop already has. The move is blocked while a haircut is in progress.
+- Sales and To claim open from the saved copy on the phone and skip finished days. A deleted sale leaves the claim amount.
+
 ## 2026-12-01 — v1.0.51
 
 Speed and Firestore reads for busy shops. No screen changes.
