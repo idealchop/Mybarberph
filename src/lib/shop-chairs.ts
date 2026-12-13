@@ -1,4 +1,5 @@
 "use client";
+import { rememberLeftLocation } from "@/lib/barber-locations";
 import { cloudStorage } from "@/lib/cloud";
 
 import { useEffect, useState } from "react";
@@ -37,6 +38,8 @@ export interface ShopChair {
   linkExpiresAt?: number;
   /** Shop this chair belongs to. Missing means the first shop. */
   locationId?: string;
+  /** Places this same link has left. Visits there stay claimable and stay on this link. */
+  priorLocationIds?: string[];
   /** Barber's share of sales, 0–100 (missing = 50%). Tips are always 100% the barber's. */
   /** Barber share 0–100; missing = None (no split). */
   sharePct?: number | null;
@@ -174,6 +177,10 @@ export function saveChair(chair: ShopChair): string {
   const cur = readChairs();
   const prev = cur.find((c) => c.id === chair.id);
   const locationId = chair.locationId || prev?.locationId || HOME_LOCATION_ID;
+  const moving = Boolean(prev && chairLocation(prev) !== locationId);
+  const priorLocationIds = moving
+    ? rememberLeftLocation(prev?.priorLocationIds, chairLocation(prev!), locationId)
+    : (prev?.priorLocationIds ?? chair.priorLocationIds);
   const taken = cur.find((c) => c.id !== chair.id && chairLocation(c) === locationId && chairBarberName(c).toLowerCase() === name.toLowerCase());
   if (taken) return `${name} is already on ${taken.label}.`;
   const linkToken = chair.linkToken || prev?.linkToken || newLinkToken();
@@ -190,11 +197,12 @@ export function saveChair(chair: ShopChair): string {
     linkToken,
     linkReviewAt,
     locationId,
+    priorLocationIds,
   };
   const exists = Boolean(prev);
   const next = exists
     ? cur.map((c) => c.id === chair.id
-      ? { ...c, label: saved.label, barberId: saved.barberId, barberName: saved.barberName, photoUrl: saved.photoUrl, phone: saved.phone, email: saved.email, active: saved.active, linkToken: saved.linkToken, linkReviewAt: saved.linkReviewAt, locationId: saved.locationId, sharePct: saved.sharePct, shareSet: saved.shareSet, number: saved.locationId !== c.locationId && saved.locationId ? nextChairNumber(saved.locationId) : saved.number }
+      ? { ...c, label: saved.label, barberId: saved.barberId, barberName: saved.barberName, photoUrl: saved.photoUrl, phone: saved.phone, email: saved.email, active: saved.active, linkToken: saved.linkToken, linkReviewAt: saved.linkReviewAt, locationId: saved.locationId, priorLocationIds: saved.priorLocationIds, sharePct: saved.sharePct, shareSet: saved.shareSet, number: saved.locationId !== c.locationId && saved.locationId ? nextChairNumber(saved.locationId) : saved.number }
       : c)
     : [...cur, saved];
   try {

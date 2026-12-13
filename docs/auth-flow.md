@@ -30,7 +30,7 @@ The owner gives each barber a link `/b/{token}`. Tokens (`[a-z0-9]{8,40}`) live 
 
 **What a link can see and change.** A barber link only sees and edits that barber's own visits (`barberAccess`, `src/lib/server/shops.ts`):
 
-- *own*: the visit's `barberId` is this barber (the same rule as Sales, `src/lib/cut-count.ts`). A visit with no `barberId` is not this barber's, even when the chair or seat label matches.
+- *own*: the visit's `barberId` is this barber (the same rule as Sales, `src/lib/cut-count.ts`), at this link's current location or a location this link has left (`priorLocationIds`). A visit with no `barberId` is not this barber's, even when the seat label matches. A visit already saved keeps its location when the barber moves.
 - *open*: an unassigned visit still waiting (`requested`/`accepted`, no chair) at the barber's location, so the shared Waiting → Accept flow keeps working. The first save stamps the barber, and from then on it is theirs only.
 
 **Opening the link.** `GET /api/barber/:token` is the check. While it is in flight the page says "Opening your link". A `404` clears the copy saved on that phone and shows "This link was replaced or turned off." Check again asks the same token; it stays off until the shop turns the barber back on. A timeout or a 5xx, with nothing saved, shows "Couldn't open this link" and Try again. Offline with nothing saved shows "You're offline". Offline or a 5xx with a copy already saved keeps that barber's home and the offline banner. An owner snapshot, or another token's snapshot, is not shown as this link.

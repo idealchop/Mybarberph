@@ -176,7 +176,7 @@ describe("fix 5: saved copies keep the revision they were read at", () => {
 describe("fix 7: service worker opens saved pages at once", () => {
   const sw = readFileSync("public/sw.js", "utf8");
   it("cache generation bumped and navigations are stale-while-revalidate", () => {
-    expect(sw).toMatch(/const GEN = "v51"/);
+    expect(sw).toMatch(/const GEN = "v55"/);
     expect(sw).toContain("navigate(event, req, url)");
     expect(sw).toMatch(/event\.waitUntil\(fetch\(req\)\.then\(\(res\) => savePage\(url, res\)\)/);
   });
