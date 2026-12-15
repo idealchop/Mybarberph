@@ -22,6 +22,7 @@ Tenant key: `shopId` = owner's Firebase Auth uid. Everything a shop owns lives u
 | `listed` | boolean | Public/partner visibility (rules allow public read only when true) |
 | `createdAt`, `updatedAt` | number | |
 | `queueRev` | number | Bumped when a booking or shop-state doc changes. Live polls send it back and skip the booking read when it matches |
+| `salesGone` | `{ id, at }[]` | Last 80 deleted booking ids (v1.0.56). A sales refresh drops these without re-reading the window. When the list drops one, the next refresh that might have missed it reads the window once |
 
 ## `shops/{shopId}/private/{doc}` — owner app state (JSON blob in field `json`)
 

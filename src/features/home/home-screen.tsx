@@ -18,7 +18,7 @@ import { useAuthGate } from "@/components/auth/auth-gate-provider";
 import { useSession } from "@/lib/session";
 import { peso } from "@/lib/format";
 import { salesReport } from "@/lib/sales-report";
-import { ProfitReportCardView, SalesChartCard, useProfitWeekPreview } from "@/features/sales";
+import { ProfitReportCardView, SalesChartCard, useProfitWeekPreview, WEEK_PREVIEW_DAYS } from "@/features/sales";
 import { dayBoard, todayKey } from "@/lib/queue-day";
 import { elapsedLabel, markInChair, onlineOpenToday, setRequestStatus, todayFigures, useChairRequests, useScopedRequests, type ChairRequest } from "@/lib/chair-bookings";
 import { ALL_LOCATIONS, branchName, inLocation, useShopLocations } from "@/lib/shop-locations";
@@ -93,12 +93,13 @@ export function HomeScreen() {
   const { chairs } = useShopChairs({ all: true });
   // v1.0.24: today's counts come from the server's whole-Manila-day query (sales-rows, every branch), merged with the
   // live copies (newer wins). The live list is only the newest 300 bookings, so on a busy day it dropped the morning.
-  const deepToday = useSalesRows(2);
+  // v1.0.56: one 8-day read feeds today and the week card. The week never starts more than 6 days ago, so today is in it.
+  const weekRows = useSalesRows(WEEK_PREVIEW_DAYS);
   // v1.0.51: one weekly-profit computation for both layouts (mobile + desktop are both in the page).
-  const weekly = useProfitWeekPreview();
+  const weekly = useProfitWeekPreview(weekRows);
   const counted = useMemo(
-    () => mergeLiveRows(deepToday, live).filter((row) => inLocation(row.locationId, shops.enabled, shops.viewingAll, shops.scopeId)),
-    [deepToday, live, shops.enabled, shops.viewingAll, shops.scopeId],
+    () => mergeLiveRows(weekRows, live).filter((row) => inLocation(row.locationId, shops.enabled, shops.viewingAll, shops.scopeId)),
+    [weekRows, live, shops.enabled, shops.viewingAll, shops.scopeId],
   );
   // Owner sees only their split of each cut (split-view.ts); counts are unchanged.
   const split = asOwnerSplit(counted, chairs);
@@ -123,7 +124,7 @@ export function HomeScreen() {
   const todaySales = salesReport(split, 0, "today");
   const aside = !ready ? "" : fresh.length ? `${fresh.length} new` : "Live";
   const { user } = useSession();
-  const salesLoading = Boolean(user) && deepToday === null;
+  const salesLoading = Boolean(user) && weekRows === null;
   const { requireAuth } = useAuthGate();
   const shopName = profile.name || (user ? "your shop" : "Barbers.ph");
   const needsSetup = Boolean(user) && ready && !profile.name;

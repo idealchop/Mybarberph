@@ -2,6 +2,14 @@
 
 Built from the git history (newest first). `main` → PROD, `dev` → DEV (same commit, fast-forwarded).
 
+## 2026-12-15 — v1.0.56
+
+Fewer Firestore reads on Home, Sales and To claim. The screens still open from the last saved copy.
+- Claim, Save and edit of a claimed day use the To claim snapshot plus visits changed since that snapshot. They read every finished visit only when the snapshot is missing or a delete raced it. A claimed-day edit reads the visits listed on that barber's claims.
+- Home polls one 8-day sales window and derives today and the week card from it.
+- When the queue has changed, a sales refresh reads visits changed since the last read and merges them by id. A visit saved in the same millisecond is not skipped. A deleted visit leaves the saved rows.
+- Service worker (cache `v56`). App version is `1.0.56` (Settings and `/api/version` read it from `package.json`).
+
 ## 2026-12-13 — v1.0.55
 
 Claiming still works after a barber changes location.

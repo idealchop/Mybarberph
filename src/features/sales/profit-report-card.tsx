@@ -1,7 +1,7 @@
 "use client";
 
 import { useNow } from "@/lib/use-now";
-import { useChairRequests } from "@/lib/chair-bookings";
+import { useChairRequests, type ChairRequest } from "@/lib/chair-bookings";
 import { peso } from "@/lib/format";
 import { HOME_LOCATION_ID, useShopLocations } from "@/lib/shop-locations";
 import { useShopChairs } from "@/lib/shop-chairs";
@@ -26,11 +26,13 @@ const todayKey = (now: number) => new Date(now + 8 * 3600_000).toISOString().sli
  * (it read 70 days before v1.0.51).
  */
 export const WEEK_PREVIEW_DAYS = 8;
-export function useProfitWeekPreview() {
+/** `external` is set when the caller already polled this window (Home). Omitting it polls on its own. */
+export function useProfitWeekPreview(external?: ChairRequest[] | null) {
   const shops = useShopLocations();
   const { profile } = useShopProfile();
   const { chairs } = useShopChairs({ all: true });
-  const deep = useSalesRows(WEEK_PREVIEW_DAYS);
+  const own = useSalesRows(WEEK_PREVIEW_DAYS, false, external === undefined);
+  const deep = external === undefined ? own : external;
   const cloud = useChairRequests();
   const rows = useMemo(() => mergeLiveRows(deep, cloud.rows), [deep, cloud.rows]);
   const branches = useMemo(

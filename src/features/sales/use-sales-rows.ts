@@ -5,9 +5,10 @@ import { api } from "@/lib/cloud";
 import { useSession } from "@/lib/session";
 import { cached, cachedAt, fetchShared, invalidate, swrReady } from "@/lib/swr";
 import { noteEarliest } from "@/lib/sales-report";
+import { mergeSalesChanges, type SalesWindow } from "@/lib/sales-window";
 
-/** Saved rows plus the queue revision they were read at (v1.0.51), so a relaunch can ask "changed since rev?". */
-export type SalesSnap = { rows: ChairRequest[]; rev: number };
+/** Saved rows, the queue revision they were read at, and the updatedAt cursor of that read (v1.0.56). */
+export type SalesSnap = { rows: ChairRequest[]; rev: number; cursor?: number };
 
 /** Windows longer than this never retry on their own after a failure: every attempt reads the whole window (v1.0.51). */
 export const BIG_WINDOW_DAYS = 10;
@@ -50,11 +51,13 @@ export function mergeSalesWindow<T extends { id: string; completedAt?: number; c
 export function salesKey(days: number, full: boolean, day?: string) {
   return day ? `sales:day:${day}:${full ? 1 : 0}` : `sales:${days}:${full ? 1 : 0}`;
 }
-export function salesUrl(days: number, full: boolean, day: string | undefined, rev: number, tail = false) {
+export function salesUrl(days: number, full: boolean, day: string | undefined, rev: number, tail = false, since = 0) {
   const q = new URLSearchParams(day ? { day } : { days: String(days) });
   if (full) q.set("full", "1");
   if (rev > 0) q.set("rev", String(rev));
-  if (tail) q.set("tail", "1");
+  // A cursor replaces the two-day tail: the server returns visits changed since that millisecond.
+  if (since > 0) q.set("since", String(since));
+  else if (tail) q.set("tail", "1");
   return `/api/shop/sales-rows?${q}`;
 }
 /** Auto-retry after a failed load: only small windows (a big one would re-read thousands of visits each time). */
@@ -88,20 +91,34 @@ export function useSalesRows(days = 28, full = false, enabled = true, day?: stri
     const get = (maxAge = 0) => fetchShared<SalesSnap>(key, async () => {
       const have = cached<SalesSnap>(key);
       const rev = revToSend(have, cachedAt(key));
-      const tail = Boolean(have?.rows?.length) && !day && days > RECENT_REFRESH_DAYS;
-      const d = (await api(salesUrl(days, full, day, rev, tail))) as { rows?: ChairRequest[]; unchanged?: boolean; rev?: number; tail?: boolean; from?: number };
+      // Only a cursor this app saved is trusted. An older copy (no cursor) reads its window once, then follows changes.
+      const since = have?.cursor && have.cursor > 0 ? have.cursor : 0;
+      const tail = !since && Boolean(have?.rows?.length) && !day && days > RECENT_REFRESH_DAYS;
+      const d = (await api(salesUrl(days, full, day, rev, tail, since))) as {
+        rows?: ChairRequest[]; unchanged?: boolean; rev?: number; tail?: boolean; from?: number;
+        createdFrom?: number; end?: number | null; removed?: string[]; cursor?: number; changed?: boolean;
+      };
       const nextRev = typeof d.rev === "number" && d.rev > 0 ? d.rev : 0;
-      if (d.unchanged && have?.rows) return { rows: have.rows, rev: nextRev || have.rev };
+      const nextCursor = typeof d.cursor === "number" && d.cursor > 0 ? d.cursor : have?.cursor || 0;
+      if (d.unchanged && have?.rows) return { rows: have.rows, rev: nextRev || have.rev, cursor: have.cursor || 0 };
       if (d.unchanged) {
-        const f = (await api(salesUrl(days, full, day, 0))) as { rows?: ChairRequest[]; rev?: number };
-        return { rows: f.rows ?? [], rev: typeof f.rev === "number" && f.rev > 0 ? f.rev : 0 };
+        const f = (await api(salesUrl(days, full, day, 0))) as { rows?: ChairRequest[]; rev?: number; cursor?: number };
+        return { rows: f.rows ?? [], rev: typeof f.rev === "number" && f.rev > 0 ? f.rev : 0, cursor: typeof f.cursor === "number" ? f.cursor : 0 };
+      }
+      if (d.changed && have?.rows) {
+        const w: SalesWindow = {
+          from: typeof d.from === "number" ? d.from : manilaStart() - (days - 1) * 86_400_000,
+          end: typeof d.end === "number" ? d.end : null,
+          createdFrom: typeof d.createdFrom === "number" ? d.createdFrom : (day ? (typeof d.from === "number" ? d.from : manilaStart()) : manilaStart() - days * 86_400_000),
+        };
+        return { rows: mergeSalesChanges(have.rows, d.rows ?? [], d.removed ?? [], w), rev: nextRev || have.rev, cursor: nextCursor || have.cursor || 0 };
       }
       if (d.tail && have?.rows) {
         const recentFrom = typeof d.from === "number" ? d.from : manilaStart() - (RECENT_REFRESH_DAYS - 1) * 86_400_000;
         const windowFrom = manilaStart() - (days - 1) * 86_400_000;
-        return { rows: mergeSalesWindow(have.rows, d.rows ?? [], recentFrom, windowFrom), rev: nextRev || have.rev };
+        return { rows: mergeSalesWindow(have.rows, d.rows ?? [], recentFrom, windowFrom), rev: nextRev || have.rev, cursor: nextCursor };
       }
-      return { rows: d.rows ?? [], rev: nextRev };
+      return { rows: d.rows ?? [], rev: nextRev, cursor: nextCursor };
     }, maxAge)
       .then((s) => { failedAt = 0; show(s.rows); })
       .catch(() => {

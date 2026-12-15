@@ -32,12 +32,11 @@ const isCash = (r: ChairRequest) => isClaimable(r);
 
 // Per-instance cache: Home, Sales and History all ask for the same summary; a claim or edit clears it.
 // 15s matches the client's pending-edit hold (use-remit.ts). The snap below is what skips the history scan.
-const cache = new Map<string, { at: number; data: Promise<Awaited<ReturnType<typeof loadFresh>>> }>();
-function load(shopId: string, fresh = false) {
-  if (fresh) cache.delete(shopId);
+const cache = new Map<string, { at: number; data: Promise<RemitLoaded> }>();
+function load(shopId: string) {
   const hit = cache.get(shopId);
-  if (!fresh && hit && Date.now() - hit.at < 15_000) return hit.data;
-  const data = fresh ? loadFresh(shopId) : loadFast(shopId);
+  if (hit && Date.now() - hit.at < 15_000) return hit.data;
+  const data = loadFast(shopId).then((r) => r.loaded);
   cache.set(shopId, { at: Date.now(), data });
   data.catch(() => cache.delete(shopId));
   return data;
@@ -70,7 +69,7 @@ function settle(done: ChairRequest[], claims: RemitClaim[], chairs: Chair[], adj
   return { chairs, claims, open, claimed, covered, adjusts, done };
 }
 
-/** One full read of every finished visit and every claim. Used to build the snap, and on Save / Claim so money edits cannot drift. */
+/** One full read of every finished visit and every claim. Used to build the snap, and when a money action has no usable snap. */
 async function loadFresh(shopId: string): Promise<RemitLoaded> {
   const [claimsSnap, doneSnap, state, adjustSnap] = await Promise.all([
     // Every claim (v1.0.24): with a 500 cap, older claims fell off and their visits looked unclaimed again.
@@ -102,10 +101,12 @@ async function missingBookingIds(shopId: string, ids: string[]): Promise<string[
   return missing;
 }
 
-async function loadFast(shopId: string): Promise<RemitLoaded> {
+type FastLoad = { loaded: RemitLoaded; stale: boolean; scanned: boolean };
+
+async function loadFast(shopId: string): Promise<FastLoad> {
   const stamp = await remitStamp(shopId);
   const stored = await readRemitSnap(shopId);
-  if (!stored) return loadFresh(shopId);
+  if (!stored) return { loaded: await loadFresh(shopId), stale: false, scanned: true };
   const [bookSnap, claimSnap, state, adjustSnap] = await Promise.all([
     shopRef(shopId).collection("bookings").where("updatedAt", ">=", stored.cursor).select(...REMIT_FIELDS).get(),
     shopRef(shopId).collection("remitClaims").where("claimedAt", ">=", stored.claimCursor).get(),
@@ -129,22 +130,62 @@ async function loadFast(shopId: string): Promise<RemitLoaded> {
   let adjusts = adjustSnap.docs.map((d) => d.data() as ClaimAdjustment);
   if (pruned) {
     const open = openByDay(snap.pool as ChairRequest[], chairs);
-    const stale = adjusts.filter((a) => (open.get(adjustKey(a.barberId, a.locationId, a.day)) ?? 0) <= 0);
-    if (stale.length) {
+    const droppedAdjusts = adjusts.filter((a) => (open.get(adjustKey(a.barberId, a.locationId, a.day)) ?? 0) <= 0);
+    if (droppedAdjusts.length) {
       const batch = shopRef(shopId).firestore.batch();
-      for (const a of stale) batch.delete(shopRef(shopId).collection("claimAdjusts").doc(adjustDocId(a.barberId, a.locationId, a.day)));
+      for (const a of droppedAdjusts) batch.delete(shopRef(shopId).collection("claimAdjusts").doc(adjustDocId(a.barberId, a.locationId, a.day)));
       await batch.commit();
-      const drop = new Set(stale.map((a) => adjustKey(a.barberId, a.locationId, a.day)));
+      const drop = new Set(droppedAdjusts.map((a) => adjustKey(a.barberId, a.locationId, a.day)));
       adjusts = adjusts.filter((a) => !drop.has(adjustKey(a.barberId, a.locationId, a.day)));
     }
   }
+  let stale = false;
   if (pruned || merged.changed) {
-    await writeRemitSnap(shopId, snap, { seenGen: stamp.gen, bumpGen: pruned, ...(due ? { poolCheckedAt: Date.now() } : {}) }).catch((e) => console.error("[remit-snap] write failed", (e as Error).message));
+    const wrote = await writeRemitSnap(shopId, snap, { seenGen: stamp.gen, bumpGen: pruned, ...(due ? { poolCheckedAt: Date.now() } : {}) }).catch((e) => {
+      console.error("[remit-snap] write failed", (e as Error).message);
+      return undefined;
+    });
+    // A delete landed while this read was in flight. The pool in memory can still name that visit.
+    if (wrote === false) stale = true;
   } else if (due) {
     await touchPoolCheck(shopId).catch((e) => console.error("[remit-snap] check failed", (e as Error).message));
   }
-  // `done` here is the open pool (listed visits are on the claims). Save/Claim call loadFresh and see every visit.
-  return settle(snap.pool as ChairRequest[], snap.claims as RemitClaim[], chairs, adjusts);
+  // `done` here is the open pool (listed visits are on the claims). Money edits that need those visits read them by id.
+  return { loaded: settle(snap.pool as ChairRequest[], snap.claims as RemitClaim[], chairs, adjusts), stale, scanned: false };
+}
+
+/**
+ * Claim, Save and edit of a claimed day. Uses the snap plus visits and claims changed since it.
+ * A missing snap, or one a delete raced, falls back to the full history read.
+ */
+async function loadForMoney(shopId: string): Promise<RemitLoaded & { scanned: boolean }> {
+  cache.delete(shopId);
+  const { loaded, stale, scanned } = await loadFast(shopId);
+  if (!stale) return { ...loaded, scanned };
+  return { ...(await loadFresh(shopId)), scanned: true };
+}
+
+/** Point-reads of known booking ids. Not a scan of finished-visit history. */
+async function bookingDocs(shopId: string, ids: string[]): Promise<ChairRequest[]> {
+  const col = shopRef(shopId).collection("bookings");
+  const out: ChairRequest[] = [];
+  for (let i = 0; i < ids.length; i += 100) {
+    const slice = ids.slice(i, i + 100);
+    const docs = await col.firestore.getAll(...slice.map((id) => col.doc(id)));
+    docs.forEach((d) => { if (d.exists) out.push(asVisit(d)); });
+  }
+  return out;
+}
+
+/** Full history read. Tests compare this with the snap path. */
+export async function readRemitFull(shopId: string): Promise<RemitLoaded> {
+  cache.delete(shopId);
+  return loadFresh(shopId);
+}
+
+/** Snap path used by Claim, Save and a claimed-day edit, including the full-read fallback. */
+export async function readRemitFast(shopId: string): Promise<RemitLoaded & { scanned: boolean }> {
+  return loadForMoney(shopId);
 }
 
 /** A deleted sale leaves the claim snapshot and the claim that listed it, so To claim no longer includes it. */
@@ -185,8 +226,25 @@ function openByDay(open: ChairRequest[], chairs: Chair[]) {
  * v1.0.40: owner saves a barber's day To claim amount (any amount, more or less than the records; never capped).
  * `expected` is the day's open owner share now (from the server's records). received = expected removes the edit.
  */
+/** Re-read this barber's open visits for the day (or all of them). A delete has no updatedAt, so the snap can still list it. */
+async function confirmDay(shopId: string, open: ChairRequest[], chairs: Chair[], barberId: string, locationId: string, day?: string): Promise<ChairRequest[]> {
+  const onDay = (r: ChairRequest) => !day || manilaDay(r.completedAt ?? r.updatedAt ?? 0) === day;
+  const mine = open.filter((r) => { const k = keyOf(r, chairs); return k.id === barberId && k.loc === locationId && onDay(r); });
+  if (!mine.length) return open;
+  const live = await bookingDocs(shopId, mine.map((r) => r.id));
+  const kept = live.filter((r) => {
+    if (!isCash(r) || isOwnerCut(r) || !onDay(r)) return false;
+    const k = keyOf(r, chairs);
+    return k.id === barberId && k.loc === locationId;
+  });
+  const drop = new Set(mine.map((r) => r.id));
+  return [...open.filter((r) => !drop.has(r.id)), ...kept];
+}
+
 export async function saveClaimAdjust(shopId: string, barberId: string, locationId: string, day: string, received: number): Promise<ClaimAdjustment | { claims: RemitClaim[] } | null> {
-  const { chairs, open } = await load(shopId, true);
+  const loaded = await loadForMoney(shopId);
+  const open = loaded.scanned ? loaded.open : await confirmDay(shopId, loaded.open, loaded.chairs, barberId, locationId, day);
+  const { chairs } = loaded;
   const expected = openByDay(open, chairs).get(adjustKey(barberId, locationId, day)) ?? 0;
   // v1.0.41: a fully claimed day is editable too: the change is kept on its claim.
   if (expected <= 0) return { claims: await editClaimed(shopId, barberId, locationId, day, received) };
@@ -205,7 +263,7 @@ export async function claimedBookingIds(shopId: string): Promise<Set<string>> {
 }
 
 /** Claimed owner share per claim on one barber's day, and the day an older adjusted claim's difference sits on. */
-function claimedDayShares(done: ChairRequest[], claims: RemitClaim[], covered: Map<string, string[]>, chairs: Chair[], barberId: string, locationId: string, day: string) {
+export function claimedDayShares(done: ChairRequest[], claims: RemitClaim[], covered: Map<string, string[]>, chairs: Chair[], barberId: string, locationId: string, day: string) {
   const owner = new Map<string, string>();
   for (const c of claims) { for (const id of c.bookingIds) owner.set(id, c.id); for (const id of covered.get(c.id) ?? []) owner.set(id, c.id); }
   const shares = new Map<string, number>();
@@ -221,7 +279,17 @@ function claimedDayShares(done: ChairRequest[], claims: RemitClaim[], covered: M
 }
 
 async function editClaimed(shopId: string, barberId: string, locationId: string, day: string, received: number): Promise<RemitClaim[]> {
-  const { chairs, claims, covered, done } = await load(shopId, true);
+  const loaded = await loadForMoney(shopId);
+  let done = loaded.done;
+  // Listed visits are not in the snap pool. Read those ids so the day's share matches a full history scan.
+  if (!loaded.scanned) {
+    const ids = loaded.claims.filter((c) => c.barberId === barberId && (c.locationId || HOME) === locationId).flatMap((c) => c.bookingIds ?? []);
+    const extra = await bookingDocs(shopId, [...new Set(ids)]);
+    const byId = new Map(done.map((r) => [r.id, r]));
+    for (const r of extra) byId.set(r.id, r);
+    done = [...byId.values()];
+  }
+  const { chairs, claims, covered } = loaded;
   const { shares, legacyDay } = claimedDayShares(done, claims, covered, chairs, barberId, locationId, day);
   const changed = editClaimedDay(claims, shares, day, received, legacyDay);
   if (!changed.length) throw new Error("Nothing to claim for this day.");
@@ -272,9 +340,11 @@ export async function claimRemit(shopId: string, barberId: string, locationId: s
   const lock = shop.collection("private").doc("remitLock");
   return shop.firestore.runTransaction(async (tx) => {
     await tx.get(lock);
-    const { chairs, open, adjusts } = await load(shopId, true);
+    const loaded = await loadForMoney(shopId);
+    const { chairs, adjusts } = loaded;
     // `day` (YYYY-MM-DD, Manila) limits the claim to that day's cuts (Weekly Profit Report); otherwise everything up to now.
     const onDay = (r: ChairRequest) => !day || new Date((r.completedAt ?? r.updatedAt ?? 0) + 8 * 3600_000).toISOString().slice(0, 10) === day;
+    const open = loaded.scanned ? loaded.open : await confirmDay(shopId, loaded.open, chairs, barberId, locationId, day);
     const mine = open.filter((r) => { const k = keyOf(r, chairs); return k.id === barberId && k.loc === locationId && onDay(r); });
     if (!mine.length) throw new Error("Nothing to claim for this barber.");
     const ref = shop.collection("remitClaims").doc();

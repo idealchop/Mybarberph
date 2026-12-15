@@ -45,11 +45,13 @@ describe("fix 1 + 6: Home weekly profit card", () => {
   const home = readFileSync("src/features/home/home-screen.tsx", "utf8");
   it("reads 8 days (this Mon–Sun never starts more than 6 days ago), not 70", () => {
     expect(src).toMatch(/WEEK_PREVIEW_DAYS = 8\b/);
-    expect(src).toContain("useSalesRows(WEEK_PREVIEW_DAYS)");
+    expect(src).toMatch(/useSalesRows\(WEEK_PREVIEW_DAYS\b/);
     expect(src).not.toContain("useSalesRows(70)");
   });
   it("Home computes the week once and renders it in both layouts", () => {
-    expect(home.match(/useProfitWeekPreview\(\)/g)).toHaveLength(1);
+    expect(home.match(/useSalesRows\(WEEK_PREVIEW_DAYS\)/g)).toHaveLength(1);
+    expect(home).not.toMatch(/useSalesRows\(2\)/);
+    expect(home.match(/useProfitWeekPreview\(/g)).toHaveLength(1);
     expect(home.match(/<ProfitReportCardView /g)).toHaveLength(2);
     expect(home).not.toMatch(/<ProfitReportCard /);
   });
@@ -176,7 +178,7 @@ describe("fix 5: saved copies keep the revision they were read at", () => {
 describe("fix 7: service worker opens saved pages at once", () => {
   const sw = readFileSync("public/sw.js", "utf8");
   it("cache generation bumped and navigations are stale-while-revalidate", () => {
-    expect(sw).toMatch(/const GEN = "v55"/);
+    expect(sw).toMatch(/const GEN = "v56"/);
     expect(sw).toContain("navigate(event, req, url)");
     expect(sw).toMatch(/event\.waitUntil\(fetch\(req\)\.then\(\(res\) => savePage\(url, res\)\)/);
   });

@@ -82,12 +82,12 @@ function chunk<T>(items: T[], max: number): T[][] {
   return out;
 }
 
-/** Replaces the snap. One doc when it fits; otherwise chunked private docs (still far smaller than every visit). */
-export async function writeRemitSnap(shopId: string, snap: RemitSnap, opts?: { bumpGen?: boolean; seenGen?: number; poolCheckedAt?: number }): Promise<void> {
+/** Replaces the snap. One doc when it fits; otherwise chunked private docs (still far smaller than every visit). True when written. */
+export async function writeRemitSnap(shopId: string, snap: RemitSnap, opts?: { bumpGen?: boolean; seenGen?: number; poolCheckedAt?: number }): Promise<boolean> {
   const metaRef = priv(shopId, "remitSnap");
   const prev = ((await metaRef.get()).data() as Stored | undefined) ?? {};
   // A delete moved the generation while this read was in flight: keep that snap.
-  if (opts?.seenGen != null && (prev.gen ?? 0) !== opts.seenGen) return;
+  if (opts?.seenGen != null && (prev.gen ?? 0) !== opts.seenGen) return false;
   const gen = (prev.gen ?? 0) + (opts?.bumpGen ? 1 : 0);
   const poolCheckedAt = opts?.poolCheckedAt ?? prev.poolCheckedAt ?? 0;
   const body = JSON.stringify({ pool: snap.pool, claims: snap.claims });
@@ -100,7 +100,7 @@ export async function writeRemitSnap(shopId: string, snap: RemitSnap, opts?: { b
     drop(prev.poolParts, "remitSnapP");
     drop(prev.claimParts, "remitSnapC");
     await batch.commit();
-    return;
+    return true;
   }
   const pools = chunk(snap.pool, MAX_DOC);
   const claims = chunk(snap.claims, MAX_DOC);
@@ -110,4 +110,5 @@ export async function writeRemitSnap(shopId: string, snap: RemitSnap, opts?: { b
   for (let i = pools.length; i < (prev.poolParts ?? 0); i++) batch.delete(priv(shopId, `remitSnapP${i}`));
   for (let i = claims.length; i < (prev.claimParts ?? 0); i++) batch.delete(priv(shopId, `remitSnapC${i}`));
   await batch.commit();
+  return true;
 }

@@ -1,7 +1,9 @@
 /** Tiny in-memory Firestore for API tests: doc/collection/where(==, >=, <)/orderBy/limit/get/getAll/batch/runTransaction. No network. */
 let autoId = 0;
 type Data = Record<string, unknown>;
+type Filter = { field: string; op: string; value: unknown; ok: (d: Data) => boolean };
 export function fakeFirestore(store: Record<string, Data> = {}) {
+  const queries: { path: string; filters: { field: string; op: string; value: unknown }[] }[] = [];
   const docRef = (path: string) => ({
     id: path.split("/").pop()!,
     path,
@@ -11,27 +13,29 @@ export function fakeFirestore(store: Record<string, Data> = {}) {
     get firestore() { return db; },
     collection: (n: string) => coll(`${path}/${n}`),
   });
-  const coll = (path: string, filters: ((d: Data) => boolean)[] = [], order?: [string, "asc" | "desc"], lim?: number) => ({
+  const match = (d: Data, f: string, op: string, v: unknown) => {
+    const x = d[f] as number;
+    if (op === "==") return d[f] === v;
+    if (op === ">=") return x >= (v as number);
+    if (op === ">") return x > (v as number);
+    if (op === "<=") return x <= (v as number);
+    if (op === "<") return x < (v as number);
+    if (op === "in") return Array.isArray(v) && (v as unknown[]).includes(d[f]);
+    return false;
+  };
+  const coll = (path: string, filters: Filter[] = [], order?: [string, "asc" | "desc"], lim?: number) => ({
     doc: (id?: string) => docRef(`${path}/${id ?? `auto${++autoId}`}`),
-    where: (f: string, op: string, v: unknown) => coll(path, [...filters, (d) => {
-      const x = d[f] as number;
-      if (op === "==") return d[f] === v;
-      if (op === ">=") return x >= (v as number);
-      if (op === ">") return x > (v as number);
-      if (op === "<=") return x <= (v as number);
-      if (op === "<") return x < (v as number);
-      if (op === "in") return Array.isArray(v) && (v as unknown[]).includes(d[f]);
-      return false;
-    }], order, lim),
+    where: (f: string, op: string, v: unknown) => coll(path, [...filters, { field: f, op, value: v, ok: (d) => match(d, f, op, v) }], order, lim),
     orderBy: (f: string, dir: "asc" | "desc" = "asc") => coll(path, filters, [f, dir], lim),
     limit: (n: number) => coll(path, filters, order, n),
     select: () => coll(path, filters, order, lim),
     get firestore() { return db; },
     get: async () => {
+      queries.push({ path, filters: filters.map(({ field, op, value }) => ({ field, op, value })) });
       let docs = Object.entries(store)
         .filter(([k]) => k.startsWith(`${path}/`) && !k.slice(path.length + 1).includes("/"))
         .map(([k, data]) => ({ id: k.split("/").pop()!, data: () => data, ref: docRef(k) }))
-        .filter((d) => filters.every((f) => f(d.data())));
+        .filter((d) => filters.every((f) => f.ok(d.data())));
       if (order) docs = docs.sort((a, b) => ((a.data()[order[0]] as number) - (b.data()[order[0]] as number)) * (order[1] === "desc" ? -1 : 1));
       if (lim) docs = docs.slice(0, lim);
       return { docs, empty: docs.length === 0 };
@@ -39,6 +43,7 @@ export function fakeFirestore(store: Record<string, Data> = {}) {
   });
   const db = {
     store,
+    queries,
     collection: (n: string) => coll(n),
     getAll: async (...refs: { get: () => Promise<unknown> }[]) => Promise.all(refs.map((r) => r.get())),
     batch() {

@@ -87,22 +87,38 @@ export interface ShopDoc {
    * Missing on shops last written before this field existed; the next poll sets it.
    */
   queueRev?: number;
+  /**
+   * Recent deleted booking ids (v1.0.56). A sales refresh reads visits changed since a cursor; a delete has no
+   * updatedAt, so the id is kept here until the phone drops it. Capped. When the cap drops one, the next refresh
+   * that might have missed it reads its window once.
+   */
+  salesGone?: { id: string; at: number }[];
 }
 
 const db = () => adminDb();
 export const shopRef = (shopId: string) => db().collection("shops").doc(shopId);
 
+/** How many deleted booking ids the shop doc keeps for the sales cursor. Past this, a refresh reads its window once. */
+export const SALES_GONE_CAP = 80;
+
 /**
  * Next poll of this shop must reload the queue. Atomic so two cuts finishing together cannot share one revision.
  * No-op when the shop doc does not exist yet (a booking write must not invent a shop).
+ * `goneId` records a deleted visit so a sales refresh can drop it without re-reading the window.
  */
-export async function bumpQueueRev(shopId: string) {
+export async function bumpQueueRev(shopId: string, goneId?: string) {
   const ref = shopRef(shopId);
   await db().runTransaction(async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists) return;
-    const cur = (snap.data() as { queueRev?: number }).queueRev;
-    tx.set(ref, { queueRev: (typeof cur === "number" && cur > 0 ? cur : 0) + 1 }, { merge: true });
+    const data = snap.data() as { queueRev?: number; salesGone?: { id: string; at: number }[] };
+    const cur = data.queueRev;
+    const patch: { queueRev: number; salesGone?: { id: string; at: number }[] } = { queueRev: (typeof cur === "number" && cur > 0 ? cur : 0) + 1 };
+    if (goneId) {
+      const prev = Array.isArray(data.salesGone) ? data.salesGone.filter((g) => g && typeof g.id === "string" && g.id !== goneId) : [];
+      patch.salesGone = [...prev, { id: goneId, at: Date.now() }].slice(-SALES_GONE_CAP);
+    }
+    tx.set(ref, patch, { merge: true });
   });
 }
 
@@ -414,7 +430,7 @@ export async function deleteBooking(shopId: string, id: string) {
   const ref = shopRef(shopId).collection("bookings").doc(id);
   const prev = (await ref.get()).data() as ChairRequest | undefined;
   await ref.delete();
-  await bumpQueueRev(shopId);
+  await bumpQueueRev(shopId, id);
   if (prev) {
     await (await import("./remit")).dropDeletedVisit(shopId, { ...prev, id });
     await (await import("./activity")).logActivity(shopId, { type: "booking_deleted", actor: OWNER, locationId: prev.locationId || "home", ref: prev.ref, text: deleteSummary(prev) });
