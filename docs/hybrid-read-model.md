@@ -24,7 +24,7 @@ Live polls send the shop's `queueRev`. When it matches, `/api/shop`, `/api/barbe
 
 When `queueRev` has moved, `GET /api/shop/sales-rows?since=` reads bookings with `updatedAt` at or after the last successful read and the client merges them by id. The boundary millisecond is read again so two visits saved in the same millisecond are not skipped. A deleted visit is listed on the shop doc (`salesGone`, last 80). The phone drops those ids. If that list has dropped one the phone might still need, the refresh reads the window once. The screen still shows the saved rows first.
 
-Home polls the 8-day sales window once and derives today's figures and the week card from it.
+Home polls the 8-day sales window once and derives today's figures and the week card from it. On open it paints the last saved copy immediately, including a saved 2-day window from before v1.0.56, while that 8-day read finishes. It does not poll the 2-day window.
 
 `GET /api/shop/remit-claims` reads `private/remitSnap` plus bookings and claims changed since that snap. Claim, Save and edit of a claimed day use that same snap. Edit of a claimed day also reads the visits listed on that barber's claims. A missing snap, or one a delete raced, still scans every finished visit. There is no 8,000 cap.
 

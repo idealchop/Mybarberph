@@ -51,6 +51,41 @@ export function mergeSalesWindow<T extends { id: string; completedAt?: number; c
 export function salesKey(days: number, full: boolean, day?: string) {
   return day ? `sales:day:${day}:${full ? 1 : 0}` : `sales:${days}:${full ? 1 : 0}`;
 }
+
+/**
+ * Saved windows Home may paint from while the 8-day read is in flight (v1.0.57).
+ * 2 = Home/Queue before v1.0.56. 3 = Sales "today". Longer windows are other Sales ranges.
+ * Reading these copies does not poll them.
+ */
+export const HOME_SAVED_FALLBACK_DAYS = [8, 2, 3, 10, 28, 40] as const;
+
+/** Last saved rows for one window, or null. Does not fetch. */
+export function savedSalesRows(days: number, full = false, day?: string): ChairRequest[] | null {
+  const rows = cached<SalesSnap>(salesKey(days, full, day))?.rows;
+  return Array.isArray(rows) ? rows : null;
+}
+
+/** Best saved copy Home can show before the 8-day window is ready. */
+export function savedHomeSalesRows(): ChairRequest[] | null {
+  for (const days of HOME_SAVED_FALLBACK_DAYS) {
+    const rows = savedSalesRows(days);
+    if (rows) return rows;
+  }
+  return savedSalesRows(28, true) ?? savedSalesRows(3, true);
+}
+
+/** Saved Home rows, re-read after IndexedDB copies load. Never starts a sales poll. */
+export function useSavedHomeSalesRows() {
+  const [rows, setRows] = useState<ChairRequest[] | null>(() => savedHomeSalesRows());
+  useEffect(() => {
+    let live = true;
+    const read = () => { if (live) setRows(savedHomeSalesRows()); };
+    read();
+    void swrReady().then(read);
+    return () => { live = false; };
+  }, []);
+  return rows;
+}
 export function salesUrl(days: number, full: boolean, day: string | undefined, rev: number, tail = false, since = 0) {
   const q = new URLSearchParams(day ? { day } : { days: String(days) });
   if (full) q.set("full", "1");

@@ -31,7 +31,7 @@ Each route has a `page.tsx` that renders one screen component from `src/features
 
 ## Data access (FE/BE law)
 
-The browser talks only to `/api/*` with `fetch` (`api()` in `src/lib/cloud.ts` attaches the Firebase ID token). No Firestore or Storage client SDK. See [hybrid-read-model.md](./hybrid-read-model.md).
+The browser talks only to `/api/*` with `fetch` (`api()` in `src/lib/cloud.ts` attaches the Firebase ID token). No Firestore or Storage client SDK. See [hybrid-read-model.md](./hybrid-read-model.md). Owner Home paints the last saved sales copy at once, then refreshes the 8-day window.
 
 ## Browser storage
 

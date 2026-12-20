@@ -26,7 +26,7 @@ const todayKey = (now: number) => new Date(now + 8 * 3600_000).toISOString().sli
  * (it read 70 days before v1.0.51).
  */
 export const WEEK_PREVIEW_DAYS = 8;
-/** `external` is set when the caller already polled this window (Home). Omitting it polls on its own. */
+/** `external` is set when the caller already has rows (Home: 8-day window, or a saved copy while that loads). Omitting it polls on its own. */
 export function useProfitWeekPreview(external?: ChairRequest[] | null) {
   const shops = useShopLocations();
   const { profile } = useShopProfile();

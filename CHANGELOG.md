@@ -2,6 +2,13 @@
 
 Built from the git history (newest first). `main` → PROD, `dev` → DEV (same commit, fast-forwarded).
 
+## 2026-12-20 — v1.0.57
+
+Home shows the last saved sales at once again.
+- After v1.0.56, Home waited for the 8-day sales window. A phone that still had the older 2-day copy saw loading placeholders until that read finished.
+- Home now paints any saved sales copy immediately, including that 2-day copy, and still refreshes only the 8-day window.
+- Service worker (cache `v57`). App version is `1.0.57` (Settings and `/api/version` read it from `package.json`).
+
 ## 2026-12-15 — v1.0.56
 
 Fewer Firestore reads on Home, Sales and To claim. The screens still open from the last saved copy.
