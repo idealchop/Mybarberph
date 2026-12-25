@@ -10,9 +10,11 @@ import { AuthGateProvider } from "@/components/auth/auth-gate-provider";
 import { BarberChair } from "@/components/art";
 import { onlineOpenToday, useQueueRequests } from "@/lib/chair-bookings";
 import { useTier } from "@/lib/tier";
+import { pendingNavKey } from "@/lib/nav-pending";
 import { Brand } from "./brand";
 import { ClientNav } from "./client-nav";
 import { activeKeyFor, appNav } from "./nav";
+import { NavSpinner, useNavPending } from "./nav-spinner";
 import { ShopTabBar } from "./shop-tab-bar";
 
 function ShopQrPromo() {
@@ -47,9 +49,14 @@ export function ShopShell({ children }: { children: ReactNode }) {
   const paid = tier === "paid";
   const waiting = onlineOpenToday(useQueueRequests().rows).length;
   const focus = FOCUS.some((r) => pathname === r || pathname.startsWith(`${r}/`));
-  const active = activeKeyFor(pathname);
-  const items = appNav(active, 26).map((item) => item.key === "queue" && waiting > 0 ? { ...item, badge: waiting } : item);
-  const tabs = appNav(active, 32).map((item) => item.key === "queue" && waiting > 0 ? { ...item, badge: waiting } : item);
+  const pending = useNavPending();
+  const pendingKey = pendingNavKey(pending);
+  const active = pendingKey ?? activeKeyFor(pathname);
+  const items = appNav(active, 26).map((item) => {
+    const withBadge = item.key === "queue" && waiting > 0 ? { ...item, badge: waiting } : item;
+    return item.key === pendingKey ? { ...withBadge, icon: <span className="inline-flex size-[26px] items-center justify-center"><NavSpinner size={22} /></span> } : withBadge;
+  });
+  const tabs = appNav(activeKeyFor(pathname), 32).map((item) => item.key === "queue" && waiting > 0 ? { ...item, badge: waiting } : item);
 
 
   return (

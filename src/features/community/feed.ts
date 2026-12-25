@@ -6,8 +6,9 @@ import { useShopProfile } from "@/lib/shop-profile";
 import { useAuthGate } from "@/components/auth/auth-gate-provider";
 import { isSamplePost, withSamples } from "./sample-posts";
 import { updateCommunityStore, useCommunityStore, useNow, type CommunityPost, type PostAuthor } from "./posts";
+import { communityFeedFresh, peekCommunityFeed, rememberCommunityFeed } from "./feed-cache";
 
-let cache: CommunityPost[] | null = null;
+export { FEED_REUSE_MS, communityFeedFresh, peekCommunityFeed, rememberCommunityFeed, _resetCommunityFeedCache } from "./feed-cache";
 
 async function dataUrlToUrl(src: string): Promise<string> {
   if (!src.startsWith("data:")) return src;
@@ -29,8 +30,8 @@ export function useCommunityFeed() {
   const { requireAuth } = useAuthGate();
   const store = useCommunityStore();
   const now = useNow();
-  const [raw, setRaw] = useState<CommunityPost[]>(cache ?? []);
-  const [loading, setLoading] = useState(cache === null);
+  const [raw, setRaw] = useState<CommunityPost[]>(() => (peekCommunityFeed() as CommunityPost[] | null) ?? []);
+  const [loading, setLoading] = useState(() => peekCommunityFeed() === null);
   const [sampleLikes, setSampleLikes] = useState<string[]>([]);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -42,11 +43,17 @@ export function useCommunityFeed() {
   }, []);
 
   const reload = useCallback(() => api("/api/community")
-    .then((d) => { cache = d.posts as CommunityPost[]; setRaw(cache); })
+    .then((d) => {
+      rememberCommunityFeed(d.posts as CommunityPost[], cloud.shopId);
+      setRaw((peekCommunityFeed() as CommunityPost[] | null) ?? []);
+    })
     .catch(() => undefined)
-    .finally(() => setLoading(false)), []);
+    .finally(() => setLoading(false)), [cloud.shopId]);
 
-  useEffect(() => { void reload(); }, [reload, cloud.shopId]);
+  useEffect(() => {
+    if (communityFeedFresh(cloud.shopId)) return;
+    void reload();
+  }, [reload, cloud.shopId]);
 
   const op = useCallback(async (body: Record<string, unknown>, done?: string) => {
     try {

@@ -2,12 +2,13 @@
  * - Never touches /api, /__/auth, Firebase or any cross-origin request except images (no caching of API or auth).
  * - Navigations (v1.0.51): the saved copy of that page at once (pages are static shells; data loads from /api), refreshed
  *   in the background. With no saved copy: network first (3.5 s), then /offline.html. Never rejects.
- * - Next.js RSC / prefetch requests (?_rsc= or RSC header): network first, then the cached payload for that page;
- *   on a miss a non-RSC 503 makes the router fall back to a full page load (which then gets the cached page).
+ * - Next.js RSC / prefetch requests (?_rsc= or RSC header): v1.0.58 serves the cached payload at once and refreshes
+ *   it in the background (same stale-while-revalidate as HTML pages). On a miss: network first (3.5 s), then cache;
+ *   a non-RSC 503 makes the router fall back to a full page load (which then gets the cached page).
  * - Build assets, fonts, icons and images: stale-while-revalidate; a missing image gets a blank image, never "?".
  * - Install precaches the app shell, the offline page and every icon/image (public/sw-precache.json).
  * - Old caches are deleted on activate (cache names carry GEN and the build). */
-const GEN = "v57"; // v1.0.57
+const GEN = "v58"; // v1.0.58
 const VERSION = new URL(self.location.href).searchParams.get("v") || "0";
 const PAGES = `bp-pages-${GEN}-${VERSION}`;
 const ASSETS = `bp-assets-${GEN}-${VERSION}`;
@@ -62,15 +63,20 @@ async function navigate(event, req, url) {
   }
 }
 
-async function rsc(req, url) {
+async function rsc(event, req, url) {
   const key = rscKey(req, url);
+  const hit = await match(key) || (key.endsWith("prefetch") ? await match(key.replace(/prefetch$/, "full")) : null);
+  // v1.0.58: a saved RSC payload opens the next screen at once; refresh it for next time.
+  if (hit) {
+    event.waitUntil(fetch(req).then((res) => { if (res.ok) return put(PAGES, key, res.clone()); }).catch(() => undefined));
+    return hit;
+  }
   try {
     const res = await Promise.race([fetch(req), timeout(3500)]);
     if (res.ok) await put(PAGES, key, res.clone());
     return res;
   } catch {
-    const hit = await match(key) || (key.endsWith("prefetch") ? await match(key.replace(/prefetch$/, "full")) : null);
-    return hit || new Response("offline", { status: 503, headers: { "content-type": "text/plain" } });
+    return new Response("offline", { status: 503, headers: { "content-type": "text/plain" } });
   }
 }
 
@@ -149,6 +155,6 @@ self.addEventListener("fetch", (event) => {
   }
   if (skip(url)) return;
   if (req.mode === "navigate") { event.respondWith(navigate(event, req, url)); return; }
-  if (isRsc(req, url)) { event.respondWith(rsc(req, url)); return; }
+  if (isRsc(req, url)) { event.respondWith(rsc(event, req, url)); return; }
   event.respondWith(asset(event, req, url));
 });
