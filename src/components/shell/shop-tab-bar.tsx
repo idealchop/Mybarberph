@@ -2,6 +2,8 @@
 
 import { Badge, cn, type NavItem } from "@river-apps/ui";
 import { useEffect, useState } from "react";
+import { navPendingMatches } from "@/lib/nav-pending";
+import { NavSpinner, useNavPending } from "./nav-spinner";
 
 const editable = (el: Element | null) => !!el && ((el instanceof HTMLInputElement && !["checkbox", "radio", "range", "button", "submit"].includes(el.type)) || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement || (el as HTMLElement).isContentEditable);
 
@@ -24,6 +26,7 @@ function useTyping() {
  */
 export function ShopTabBar({ items, activeKey, label = "Main" }: { items: NavItem[]; activeKey: string; label?: string }) {
   const typing = useTyping();
+  const pending = useNavPending();
   return (
     <nav
       aria-label={label}
@@ -32,12 +35,14 @@ export function ShopTabBar({ items, activeKey, label = "Main" }: { items: NavIte
     >
       <div className="mx-auto flex max-w-[402px] items-center justify-around px-4 pt-2" style={{ paddingBottom: "max(10px, env(safe-area-inset-bottom))" }}>
         {items.map((it) => {
-          const on = it.key === activeKey;
+          const loading = navPendingMatches(it.href, pending);
+          const on = it.key === activeKey || loading;
           return (
             <a
               key={it.key}
               href={it.href ?? "#"}
-              aria-current={on ? "page" : undefined}
+              aria-current={on && !loading ? "page" : undefined}
+              aria-busy={loading || undefined}
               aria-label={it.badge ? `${it.label}, ${it.badge}` : it.label}
               title={it.label}
               className={cn(
@@ -46,7 +51,7 @@ export function ShopTabBar({ items, activeKey, label = "Main" }: { items: NavIte
                 on ? "bg-grey-100" : "hover:bg-grey-100/60",
               )}
             >
-              {it.icon}
+              {loading ? <NavSpinner size={22} /> : it.icon}
               {it.badge ? <Badge variant="count" className="absolute right-0 top-0" aria-hidden>{it.badge}</Badge> : null}
             </a>
           );

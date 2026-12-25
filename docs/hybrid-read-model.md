@@ -11,6 +11,7 @@ River AI Rules 01-plan allows realtime listeners or polling. Barbers.ph uses **p
 | Notifications list | `src/features/activity/activity-screen.tsx` | 30 s | `GET /api/shop/notifications` |
 | Notification badge | `src/features/activity/activity-screen.tsx` | 60 s | `GET /api/shop/notifications?count=1` |
 | Barber link (queue, menu) | `src/lib/cloud.ts` | 15 s, 30 s after a quiet poll | `GET /api/barber/:token?rev=` |
+| Moments feed | `src/features/community/feed.ts` | on open, skipped if the same shop’s feed is under 60 s old | `GET /api/community` (newest 60 posts) |
 
 Clock ticks (`setInterval` 1 s / 60 s in home, barber link and community) only re-render relative times; they don't fetch.
 

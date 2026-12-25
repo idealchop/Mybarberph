@@ -201,3 +201,14 @@ Not run against DEV or prod. No live token was requested.
 | TC-LINK-UI-01..08 | local browser: opening to home, cold offline, saved home, 500 then retry, hung request, 404 stays blocked, bad token plus a second token, rapid Try again | `tests/e2e/barber-link-recovery.spec.ts` | local app only (skipped unless base URL is localhost) |
 | TC-COPY-HP-01..03, NEG-01..04 | URL-only clipboard text; denied or missing clipboard; no navigator.share; fixture ignored off localhost | `tests/unit/barber-link-copy.test.ts` | local |
 | TC-COPY-UI-01..05 | local browser: copy URL only, repeat copy, denied then retry, missing clipboard, first token once, Back closes | `tests/e2e/barber-link-copy.spec.ts` | local app only |
+
+## 2026-12-25 v1.0.58 nav speed (local)
+
+| ID | Case | Where | Result |
+| :--- | :--- | :--- | :--- |
+| TC-NAV-HP-01 | tap to another route sets pending; current route does not | `tests/unit/v1058-nav-speed.test.ts` | PASS |
+| TC-NAV-ODD-01 | pending clears on path change or after 6 s | same | PASS |
+| TC-NAV-HP-02 | tab bar, sidebar and Sales pill read the shared pending spinner | same | PASS |
+| TC-LOC-HP-01 | after the first client mount, shop locations are ready on remount | same | PASS |
+| TC-FEED-HP-01 | Moments reuses the same shop feed for 60 s | same | PASS |
+| TC-SW-HP-01 | saved RSC payload answers before a slow network and refreshes in the background | same | PASS |

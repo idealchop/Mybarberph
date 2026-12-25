@@ -25,6 +25,8 @@ import { ALL_LOCATIONS, branchName, inLocation, useShopLocations } from "@/lib/s
 import { useGreeting, useShopProfile } from "@/lib/shop-profile";
 import { CompanionCard } from "@/features/companion";
 import { LocationSwitcher } from "@/components/shell/location-switcher";
+import { NavSpinner, useNavPending } from "@/components/shell/nav-spinner";
+import { navPendingMatches } from "@/lib/nav-pending";
 import { RiverIcon } from "@/components/common/river-icon";
 import { ChevronRight } from "lucide-react";
 import { isOwnerCut, ownerCut } from "@/lib/owner-cut";
@@ -171,10 +173,7 @@ export function HomeScreen() {
                 </button>
               )}
             </div>
-            <Link href="/sales" aria-label="Sales" className="inline-flex min-h-11 flex-none items-center gap-1.5 rounded-full border border-line py-1 pl-1 pr-3">
-              <CoinIcon size={26} />
-              <span className="text-[13px] font-bold leading-none text-ink">Sales</span>
-            </Link>
+            <SalesNavLink />
           </div>
         </header>
         <OfflineAsOf className="px-5" />
@@ -283,15 +282,23 @@ function SetupCard({ className }: { className?: string }) {
   );
 }
 
+function SalesNavLink() {
+  const pending = useNavPending();
+  const loading = navPendingMatches("/sales", pending);
+  return (
+    <Link href="/sales" aria-label="Sales" aria-busy={loading || undefined} className="inline-flex min-h-11 flex-none items-center gap-1.5 rounded-full border border-line py-1 pl-1 pr-3">
+      {loading ? <NavSpinner size={22} className="size-[26px] text-ink" /> : <CoinIcon size={26} />}
+      <span className="text-[13px] font-bold leading-none text-ink">Sales</span>
+    </Link>
+  );
+}
+
 function DesktopBar({ brand, onSignIn }: { brand: React.ReactNode; onSignIn?: () => void }) {
   return (
     <div className="flex min-h-16 items-center justify-between gap-4 px-1">
       <div className="min-w-0">{brand}</div>
       <div className="flex flex-none items-center gap-3">
-        <Link href="/sales" aria-label="Sales" className="inline-flex min-h-11 flex-none items-center gap-1.5 rounded-full border border-line py-1 pl-1 pr-3">
-          <CoinIcon size={26} />
-          <span className="text-[13px] font-bold leading-none text-ink">Sales</span>
-        </Link>
+        <SalesNavLink />
         {onSignIn ? <Button size="sm" onClick={onSignIn}>Sign up or log in</Button> : null}
       </div>
     </div>

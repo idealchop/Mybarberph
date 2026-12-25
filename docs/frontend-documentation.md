@@ -31,7 +31,7 @@ Each route has a `page.tsx` that renders one screen component from `src/features
 
 ## Data access (FE/BE law)
 
-The browser talks only to `/api/*` with `fetch` (`api()` in `src/lib/cloud.ts` attaches the Firebase ID token). No Firestore or Storage client SDK. See [hybrid-read-model.md](./hybrid-read-model.md). Owner Home paints the last saved sales copy at once, then refreshes the 8-day window.
+The browser talks only to `/api/*` with `fetch` (`api()` in `src/lib/cloud.ts` attaches the Firebase ID token). No Firestore or Storage client SDK. See [hybrid-read-model.md](./hybrid-read-model.md). Owner Home paints the last saved sales copy at once, then refreshes the 8-day window. Tapping a main nav link swaps that button’s icon for a spinner until the new path is on screen (or 6 s). After the first client mount, Home, Queue and Manage Shop reuse the saved shop list so a tab switch does not flash the full-screen loader.
 
 ## Browser storage
 

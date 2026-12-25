@@ -191,14 +191,36 @@ export function inLocation(locationId: string | undefined, enabled: boolean, vie
   return id === scopeId;
 }
 
+/** After the first client mount, later screens can read the saved shops without waiting a frame. */
+let hydrated = false;
+
+export function shopLocationsHydrated() {
+  return hydrated;
+}
+
+/** First SSR/client paint stays empty so hydration matches; later remounts read the saved store at once. */
+export function initialShopLocations(): { store: Store; ready: boolean } {
+  if (hydrated && typeof window !== "undefined") return { store: readLocationStore(), ready: true };
+  return { store: EMPTY, ready: false };
+}
+
+export function markShopLocationsHydrated() {
+  hydrated = true;
+}
+
+export function _resetShopLocationsHydration() {
+  hydrated = false;
+}
+
 export function useShopLocations() {
-  const [store, setStore] = useState<Store>(EMPTY);
-  const [ready, setReady] = useState(false);
+  const [store, setStore] = useState<Store>(() => initialShopLocations().store);
+  const [ready, setReady] = useState(() => initialShopLocations().ready);
   useEffect(() => {
     const pull = () => setStore(readLocationStore());
     pull();
     // eslint-disable-next-line react-hooks/set-state-in-effect -- initial sync from the shared client store; later updates arrive via the subscribed events
     setReady(true);
+    markShopLocationsHydrated();
     window.addEventListener(EVENT, pull);
     window.addEventListener("storage", pull);
     return () => {

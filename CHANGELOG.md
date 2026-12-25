@@ -2,6 +2,15 @@
 
 Built from the git history (newest first). `main` → PROD, `dev` → DEV (same commit, fast-forwarded).
 
+## 2026-12-25 — v1.0.58
+
+Page switches feel instant, and the tapped nav button shows a spinner while the next screen opens.
+- The tapped bottom tab, sidebar item, or Sales pill swaps its icon for a small spinner as soon as it is tapped. The spinner clears when the new page is on screen, or after 6 seconds if the switch never finishes. Tapping the page already open does nothing.
+- Saved Next.js page payloads open at once and refresh in the background, the same way saved HTML pages already work. Home, Queue, Moments and Settings are prefetched after the app is idle.
+- Home, Queue and Manage Shop no longer flash the full-screen loader on every tab switch. After the first open, the saved shop list is ready on the next screen.
+- Moments reuses the last feed for the same shop for 60 seconds. Post, reply, like, delete and hide still reload. This skips up to 60 Firestore reads on a return visit.
+- Service worker (cache `v58`). App version is `1.0.58` (Settings and `/api/version` read it from `package.json`).
+
 ## 2026-12-20 — v1.0.57
 
 Home shows the last saved sales at once again.
