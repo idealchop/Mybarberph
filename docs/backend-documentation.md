@@ -11,7 +11,7 @@ There is no separate `packages/` workspace yet. Splitting into `apps/web` + `pac
 | Layer | Where | Rule |
 | :--- | :--- | :--- |
 | HTTP | `src/app/api/**/route.ts` | Parse + validate input, resolve caller and tenant, call a server module, map to JSON/`apiError` |
-| Auth | `src/lib/server/auth.ts` (`getCaller`, `json`, `apiError`, helpers), `river.ts` (`riverAuth`) | Verified identity only. Never trust a shop id from the body |
+| Auth | `src/lib/server/auth.ts` (`getCaller`, `json`, `apiError`, helpers), `river.ts` / `river-bridge/` (`withRiver`) | Verified identity only. Never trust a shop id from the body |
 | Domain + data | `src/lib/server/shops.ts` (state, bookings, chair links), `remit.ts`, `barber-sales.ts`, `home-service.ts`, `companion/*`, `paymongo.ts` | Firestore Admin SDK, always under `shops/{shopId}` |
 | Side effects | `activity.ts` (activity + notifications), `audit.ts` (structured audit log), `notify.ts` (Brevo SMS/email) | Fire after the write succeeds |
 | Shared pure logic | `src/lib/*.ts` (plans, hours, money, pay split, ticket codes, sales maths) | Used by both server and client; no I/O |

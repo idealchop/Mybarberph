@@ -9,7 +9,7 @@ Informal SLO intents for the critical paths (River AI Rules 06-operate). Signals
 | Owner queue + state (`GET /api/shop`, `PUT /api/shop/bookings/:id`) | 5xx rate | < 1% over 1 h | Jimboy | same |
 | Sign-in | Firebase Auth errors in the browser (no server signal) | user reports; smoke after each deploy | Jimboy | [release-smoke-rollback](./runbooks/release-smoke-rollback.md) |
 | PayMongo webhook (`POST /api/billing/webhook`) | any 4xx/5xx from PayMongo's IPs | 0 failed deliveries (PayMongo retries) | Jimboy | same |
-| River partner API (`/api/river/v1/*`) | 5xx rate; 401 spikes (bad key) | < 1% 5xx | Jimboy + River Mobile team | same |
+| River partner API (`/api/river/v1/*`) | 5xx rate; 401 spikes (OIDC/HMAC) | < 1% 5xx | Jimboy + River Mobile team | same |
 | Firestore + AI cost | Billing budget alert on project `mybarberph` | no unexplained day-over-day jump > 2× | Jimboy | [hybrid-read-model cost note](./hybrid-read-model.md#cost-note) |
 
 ## Alerts to create (open item, needs project access)

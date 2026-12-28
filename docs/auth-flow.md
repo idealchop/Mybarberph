@@ -41,9 +41,9 @@ Anything else is hidden from `GET /api/barber/:token` and a `PUT` answers `404`.
 
 Booking (`POST /api/public/bookings`) needs no sign-in. The customer keeps their ticket id (stored in the browser's `localStorage` per shop, so a refresh finds the ticket again). The unguessable booking id is the capability for `GET /api/public/bookings/:id` and feedback.
 
-## River Mobile (partner) — API key
+## River Mobile (partner) — River Bridge OIDC + HMAC
 
-`/api/river/v1/*` requires `x-api-key` (or `Authorization: Bearer`) equal to `RIVER_MOBILE_API_KEY`, compared with `timingSafeEqual` (`src/lib/server/river.ts`). Unset key → `503 not_configured`; wrong key → `401 unauthenticated`.
+`/api/river/v1/*` (except `/health`) requires River Bridge two-factor auth: a Google OIDC ID token from the Bridge service account plus an HMAC-SHA256 request signature, scopes per route and `Idempotency-Key` on writes (`src/lib/server/river-bridge/`, details in [river-mobile-api.md](./river-mobile-api.md)). DEV expects the dev hosted audience and `*-dev-*` key ids. PROD expects `https://barbers-ph--mybarberph.asia-southeast1.hosted.app` and `*-prod-*` key ids. Both stages allow caller email `248617671827-compute@developer.gserviceaccount.com`. A mixed `BARBERS_ENV` / database pair, or missing request secrets, answers `503 not_configured`. `RIVER_MOBILE_API_KEY` is retired.
 
 ## System callers
 

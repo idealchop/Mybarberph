@@ -2,6 +2,15 @@
 
 Built from the git history (newest first). `main` → PROD, `dev` → DEV (same commit, fast-forwarded).
 
+## 2026-12-28 — v1.0.59
+
+River Mobile can talk to Barbers.ph through the River Bridge on both DEV and PROD.
+- `/api/river/v1` uses Bridge two-factor auth (Google OIDC + HMAC). The shared `RIVER_MOBILE_API_KEY` is retired. New routes: `GET /health`, `POST /orders/{id}/cancel`, `POST /orders/{id}/check-in`, `POST /orders/{id}/payment`.
+- DEV keeps the `bridge` webhook URL, the dev hosted audience, and `*-dev-v1/v2` secrets. PROD uses `bridgeProd`, the prod hosted audience, and `*-prod-v1/v2` secrets. Both stages accept the Bridge runtime service account `248617671827-compute@developer.gserviceaccount.com`.
+- Status changes on River tickets are signed webhooks. A customer cancel is final. An online River payment shows as Paid online.
+- v1.0.51–v1.0.58 shop screens, read-cost savings, saved Home sales, nav spinner and fast page switches stay in place.
+- Service worker (cache `v59`). App version is `1.0.59` (Settings and `/api/version` read it from `package.json`).
+
 ## 2026-12-25 — v1.0.58
 
 Page switches feel instant, and the tapped nav button shows a spinner while the next screen opens.

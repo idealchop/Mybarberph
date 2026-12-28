@@ -76,9 +76,9 @@ Every error is `{ "error": "<human message>", "code": "<ErrorCode>" }` (`apiErro
 | `GET /api/geocode?q=&lat=&lng=` | Place search (Photon → Nominatim), PH only, cached 10 min |
 | `GET /api/billing/status` | `{ paymongo: boolean }` |
 
-## River Mobile partner (`x-api-key`)
+## River Mobile partner (River Bridge OIDC + HMAC)
 
-`GET /api/river/v1/shops`, `GET /api/river/v1/shops/:shopId`, `POST /api/river/v1/shops/:shopId/bookings`, `GET /api/river/v1/shops/:shopId/bookings/:id` (pair of the POST), `POST /api/river/v1/shops/:shopId/home-bookings`, `GET /api/river/v1/home-service/shops`, `GET /api/river/v1/shops/:shopId/home-service/slots?date=`, `POST /api/river/v1/shops/:shopId/verify`. Contract details for River Mobile: [river-mobile-api.md](./river-mobile-api.md).
+`GET /api/river/v1/health` (no auth). Every other `/api/river/v1` route needs Bridge two-factor auth. Reads: `GET /shops`, `GET /shops/:shopId`, `GET /shops/:shopId/bookings/:id` (pair of create), `GET /home-service/shops`, `GET /shops/:shopId/home-service/slots?date=`. Writes (need `Idempotency-Key`): `POST /shops/:shopId/bookings`, `POST /shops/:shopId/home-bookings`, `POST /shops/:shopId/verify`, `POST /orders/:id/cancel`, `POST /orders/:id/check-in`, `POST /orders/:id/payment`. Contract details: [river-mobile-api.md](./river-mobile-api.md).
 
 ## System
 
