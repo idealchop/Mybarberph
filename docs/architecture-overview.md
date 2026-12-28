@@ -23,7 +23,7 @@ Deviation from the shape-A template (`frontend/` + `backend/functions/` packages
 ```
 React component / hook (src/features/{domain})
   → api(path, init)            src/lib/cloud.ts  (adds Authorization: Bearer <Firebase ID token>)
-  → route handler              src/app/api/.../route.ts  (auth: getCaller / chairLink / riverAuth / HMAC)
+  → route handler              src/app/api/.../route.ts  (auth: getCaller / chairLink / River Bridge OIDC+HMAC)
   → service                    src/lib/server/{shops,activity,remit,barber-sales,home-service,companion}.ts
   → Firestore / Storage        Admin SDK, database FIRESTORE_DATABASE_ID (barbersdb-dev | barbersdb)
   → audit                      logActivity()/bookingActivity() → shops/{shopId}/activity (+ notifications)

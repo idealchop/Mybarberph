@@ -212,3 +212,15 @@ Not run against DEV or prod. No live token was requested.
 | TC-LOC-HP-01 | after the first client mount, shop locations are ready on remount | same | PASS |
 | TC-FEED-HP-01 | Moments reuses the same shop feed for 60 s | same | PASS |
 | TC-SW-HP-01 | saved RSC payload answers before a slow network and refreshes in the background | same | PASS |
+
+## 2026-12-28 v1.0.59 River Bridge prod (local)
+
+| ID | Case | Where | Result |
+| :--- | :--- | :--- | :--- |
+| TC-RB-CFG-01 | dev audience, dev key ids, Bridge SA | `tests/unit/river-bridge-auth.test.ts` | PASS |
+| TC-RB-CFG-05 | prod audience, prod key ids, Bridge SA `248617671827-compute@…` | same | PASS |
+| TC-RB-HP-02 / NEG-09 | prod OIDC+HMAC accepts Bridge SA; refuses dev audience, dev key id, other SA | same | PASS |
+| TC-RB-OIDC-03 | Google-signed prod token passes; dev audience fails on prod | same | PASS |
+| TC-RB-CFG-04 / WH-05 | prod webhook URL `bridgeProd`, key `barbers-to-bridge-prod-v1`, HMAC path `/hooks/barbers` | `tests/unit/river-bridge-webhooks.test.ts` | PASS |
+| TC-RB-API-01..PAY | partner create/get/cancel/check-in/payment on fake db | `tests/api/river-partner-orders.test.ts` | PASS |
+| lint / typecheck / test / build | `npm run typecheck && npm run lint && npm test && npm run build` | local | PASS (506 tests) |

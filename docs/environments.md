@@ -36,7 +36,9 @@ The build doesn't touch Firestore, so it still passes; a misconfigured backend f
 
 Shared values (Firebase web config, storage bucket, map style) are in `apphosting.yaml`. Every variable name and purpose is listed in [`env.example`](../env.example).
 
-**Not in the committed config:** `RIVER_MOBILE_API_KEY`, `PAYMONGO_SECRET_KEY`, `PAYMONGO_WEBHOOK_SECRET` are commented out in `apphosting.yaml`. Without them the partner API answers `503 not_configured` and checkout is unavailable. Whether they are set in the console for either backend is not verifiable from the repo.
+**River partner API:** DEV binds `bridge-to-barbers-dev-v1/-v2` and `barbers-to-bridge-dev-v1/-v2` in `apphosting.dev.yaml`. PROD binds `bridge-to-barbers-prod-v1/-v2` and `barbers-to-bridge-prod-v1/-v2` in `apphosting.prod.yaml`, with `RIVER_WEBHOOK_KEY_ID=barbers-to-bridge-prod-v1` and `RIVER_WEBHOOKS_ENABLED=1`. Audience, webhook URL and key ids follow `BARBERS_ENV`. `customer-salt-barbers-*` is a Bridge secret and is not bound here. `RIVER_MOBILE_API_KEY` is retired.
+
+**Not in the committed config:** `PAYMONGO_SECRET_KEY`, `PAYMONGO_WEBHOOK_SECRET` are commented out in `apphosting.yaml`. Without them checkout is unavailable. Whether they are set in the console for either backend is not verifiable from the repo.
 
 ## Branches → environments
 

@@ -34,7 +34,7 @@ Doc ids from `STATE_KEYS`: `profile` (`barbers.shop-profile`), `menu` (`barbers.
 | :--- | :--- |
 | `id`, `shopId`, `ref` | `ref` = short ticket code shown to the customer (`src/lib/ticket-code.ts`) |
 | `channel` | `walk-in` \| `online` |
-| `status` | `requested` → `accepted` → `in_chair` → `done`, or `declined` |
+| `status` | `requested` → `accepted` → `in_chair` → `done`, or `declined` / `cancelled` (River Mobile customer cancel; final) |
 | `contact`, `customerLabel` | **PII**: customer phone/email and name as given at booking |
 | `serviceId`, `serviceName`, `price` | price in centavos |
 | `slotLabel`, `scheduledAt`, `chairLabel`, `seatLabel`, `locationId` | Queue/seat info. Missing `locationId` = first shop (`home`) |
@@ -45,7 +45,9 @@ Doc ids from `STATE_KEYS`: `profile` (`barbers.shop-profile`), `menu` (`barbers.
 | `startedAt`, `completedAt`, `verifiedAt` | timeline |
 | `rating` (1–5), `feedback`, `feedbackAt` | customer feedback (PII-light free text) |
 | `home`, `homeFee`, `homeStatus` | River Mobile home service: **PII** address + coordinates |
-| `source`, `externalId` | origin (`qr` = shop QR page, `river` = River Mobile) and partner id |
+| `source`, `externalId`, `customerRef` | origin (`qr` = shop QR page, `river` / `river_mobile` = River Mobile), partner id, and the Bridge's pseudonymous customer ref |
+| `cancelledAt`, `cancelReason` | set when River Mobile cancels |
+| `riverPayment` | River Mobile online pay/refund recorded by the Bridge; while paid the ticket is `paid` + `payMethod: online` |
 | `notes` | owner note |
 | `createdAt`, `updatedAt` | |
 
@@ -66,6 +68,16 @@ Same shape as activity plus `read: boolean`. Owner bell; newest 50 listed. A dai
 ## `shops/{shopId}/companion/*` and `insights/{weekId}` — AI Companion (`src/lib/server/companion/companion.ts`)
 
 `companion/memory` (goals and facts), `companion/thread` + `thread/messages/{id}` (`{ id, role: user|assistant|tip|alert, text, createdAt, weekId?, locked? }`), `companion/usage-{weekId}` (Gemini tokens + cost), `companion/quota-{YYYY-MM}` (Partner question count), `insights/{weekId}` (Monday tips). Owner-only read in rules; server-only write.
+
+## River Bridge stores (server-only)
+
+| Collection | Doc | Notes |
+| :--- | :--- | :--- |
+| `riverNonces/{sha256}` | `{ keyId, at, expireAt }` | Single-use HMAC nonce. `expireAt` +10 min |
+| `riverIdempotency/{sha256}` | body hash + stored response | `expireAt` +24 h. 5xx is not stored |
+| `riverOrders/{orderId}` | `{ shopId, createdAt }` | Pointer so `/orders/{id}/…` finds the booking |
+
+The rules catch-all denies clients. TTL on `expireAt` is optional; nonce reuse is still refused by `create()`.
 
 ## `chairLinks/{token}` — barber links (server-only)
 
