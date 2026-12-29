@@ -19,7 +19,7 @@ import { copyMenuToLocation } from "@/lib/shop-services";
 import { useCloud } from "@/lib/cloud";
 import { bookingUrl } from "@/lib/chair-bookings";
 import { useOwnerLogo, useShopProfile, type ShopLocation } from "@/lib/shop-profile";
-import { maxLocations, planForLocations, planInfo } from "@/lib/plans";
+import { isPlanUnavailable, maxLocations, planForLocations, planInfo } from "@/lib/plans";
 import { useTier } from "@/lib/tier";
 import { LocationPicker } from "./location-picker";
 import { BottomSheet } from "@/components/common/bottom-sheet";
@@ -105,8 +105,8 @@ export function ShopsScreen() {
           {atLimit ? (
             <section className="mt-6 rounded-card bg-surface px-4 py-4 shadow-card">
               <b className="block text-[16px]">{planInfo(access).title} runs {limit} shop{limit === 1 ? "" : "s"}</b>
-              <p className="mt-1 text-[13.5px] font-medium text-muted">To add another shop, upgrade to {next.title} ({next.price}).</p>
-              <Button className="mt-4" fullWidth href="/settings/billing">See Lifetime plans</Button>
+              <p className="mt-1 text-[13.5px] font-medium text-muted">{isPlanUnavailable(next.id) ? "Plans for adding more shops are currently unavailable." : <>To add another shop, upgrade to {next.title} ({next.price}).</>}</p>
+              <Button className="mt-4" fullWidth href="/settings/billing">See plans</Button>
             </section>
           ) : (
           <Button className="mt-4" fullWidth variant="secondary" leadingIcon={<Plus size={17} strokeWidth={2.2} />} data-auth="action" onClick={() => { setError(""); setAdding(true); }}>Add another shop</Button>

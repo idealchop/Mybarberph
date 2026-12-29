@@ -1,4 +1,5 @@
 import "server-only";
+import { isPlanUnavailable, ONE_TIME_UNAVAILABLE_MESSAGE } from "@/lib/plans";
 /** PayMongo secret for server-side checkout. Empty = billing shows "not configured"; no payment is ever faked. */
 export function paymongoSecret(): string {
   return (process.env.PAYMONGO_SECRET_KEY || process.env.PAYMONGO_SECRET || "").trim();
@@ -15,6 +16,7 @@ export async function createPaymongoCheckout(input: {
   cancelUrl: string;
   metadata: Record<string, string>;
 }): Promise<{ checkoutUrl: string; sessionId: string }> {
+  if (isPlanUnavailable(input.metadata.plan)) throw new Error(ONE_TIME_UNAVAILABLE_MESSAGE);
   const secret = paymongoSecret();
   if (!secret) throw new Error("PayMongo is not configured");
 

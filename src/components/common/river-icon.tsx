@@ -6,7 +6,7 @@
 export const BARBER_3D_ICONS = [
   "home", "orders", "moments", "services", "haircut", "beard", "shave", "hair-wash", "kids-cut", "styling", "chair", "pole",
   "staff", "customers", "bookings", "qr", "reports", "payments", "trophy", "waiting-area", "location", "install", "billing",
-  "rewards", "empty-queue", "empty-bookings",
+  "rewards", "empty-queue", "empty-bookings", "settings",
 ] as const;
 export type Barber3dIconName = (typeof BARBER_3D_ICONS)[number];
 /** Kept for existing imports. */

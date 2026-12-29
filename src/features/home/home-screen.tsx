@@ -1,4 +1,5 @@
 "use client";
+import { OnlineBookingCard, ONLINE_BOOKING_GRID } from "@/components/transactions/online-booking-card";
 import { OfflineAsOf } from "@/components/common/offline-banner";
 import { cutsLabel } from "@/lib/total-labels";
 import { AppLoader } from "@/components/common/app-loader";
@@ -20,7 +21,7 @@ import { peso } from "@/lib/format";
 import { salesReport } from "@/lib/sales-report";
 import { ProfitReportCardView, SalesChartCard, useProfitWeekPreview, WEEK_PREVIEW_DAYS } from "@/features/sales";
 import { dayBoard, todayKey } from "@/lib/queue-day";
-import { elapsedLabel, markInChair, onlineOpenToday, setRequestStatus, todayFigures, useChairRequests, useScopedRequests, type ChairRequest } from "@/lib/chair-bookings";
+import { elapsedLabel, onlineOpenToday, todayFigures, useChairRequests, useScopedRequests, type ChairRequest } from "@/lib/chair-bookings";
 import { ALL_LOCATIONS, branchName, inLocation, useShopLocations } from "@/lib/shop-locations";
 import { useGreeting, useShopProfile } from "@/lib/shop-profile";
 import { CompanionCard } from "@/features/companion";
@@ -42,32 +43,7 @@ const QR_MD = "!size-11 !min-w-0 !rounded-[14px] !p-0";
 const PILL = "relative h-8 gap-1 rounded-pill px-2.5 text-[12px] after:absolute after:inset-x-0 after:-inset-y-1.5 after:content-['']";
 
 
-function BookingCard({ row, place }: { row: ChairRequest; place?: string }) {
-  const who = row.customerLabel || row.contact || "Customer";
-  const [note, setNote] = useState("");
-  return (
-    <article className="min-w-0 rounded-card bg-surface px-3.5 pb-3.5 pt-3 shadow-card">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <b className="block truncate text-[15.5px]">{who}</b>
-          <p className="mt-0.5 truncate text-[13px] font-medium text-muted">{row.serviceName} · {row.slotLabel}{place ? ` · ${place}` : ""}</p>
-        </div>
-        <span className="inline-flex h-[22px] items-center rounded-pill bg-ink px-2 text-[11.5px] font-bold text-on-ink">New</span>
-      </div>
-      <p className="mt-2 text-[13px] font-semibold text-muted">{row.price ? `${row.ref} · ${peso(row.price)}` : row.ref}</p>
-      <div className="mt-3 flex gap-2">
-        <Button size="sm" variant="secondary" className="flex-1" data-auth="action" onClick={() => setRequestStatus(row.id, "declined")}>Decline</Button>
-        <Button data-auth="action" size="sm" className="flex-1" onClick={() => {
-          const chair = markInChair(row.id);
-          setNote(chair ? "" : "Every barber is busy, or none have been added in Services yet.");
-        }}>Accept</Button>
-      </div>
-      {note ? <p className="mt-2 text-[13px] font-semibold">{note}</p> : null}
-    </article>
-  );
-}
-
-function Bookings({ rows, loading, max, placeFor, locationId }: { rows: ChairRequest[]; loading: boolean; max: number; placeFor?: (row: ChairRequest) => string; locationId?: string }) {
+function Bookings({ rows, loading, max, placeFor, locationId, desktop = false }: { rows: ChairRequest[]; loading: boolean; max: number; placeFor?: (row: ChairRequest) => string; locationId?: string; desktop?: boolean }) {
   const shown = rows.slice(0, max);
   const more = rows.length - shown.length;
   if (loading) return <p className="rounded-card bg-grey-100 px-4 py-3 text-[13.5px] font-semibold text-muted">Loading bookings…</p>;
@@ -76,8 +52,8 @@ function Bookings({ rows, loading, max, placeFor, locationId }: { rows: ChairReq
       {shown.length === 0 ? (
         <EmptyBookings locationId={locationId} />
       ) : (
-        <div className="flex flex-col gap-3">
-          {shown.map((row) => <BookingCard key={row.id} row={row} place={placeFor?.(row)} />)}
+        <div className={desktop ? ONLINE_BOOKING_GRID : "grid grid-cols-1 gap-3"}>
+          {shown.map((row) => <OnlineBookingCard key={row.id} row={row} place={placeFor?.(row)} />)}
         </div>
       )}
       {more > 0 ? <Link href="/queue?channel=online" className={`${linkCls} self-center py-2`}>See {more} more</Link> : null}
@@ -263,7 +239,7 @@ export function HomeScreen() {
         <SalesChartCard className="mt-5" series={todaySales.series} kind="hour" sales={todaySales.sales} />
         <Card padding="none" className="mt-5 px-[18px] pb-4 pt-4">
           <CardHeader className="mb-3" title="Bookings to accept" subtitle={aside} action={<Link href="/queue?channel=online" className={linkCls}>All bookings</Link>} />
-          <Bookings rows={fresh} loading={!ready} max={4} placeFor={placeFor} locationId={shops.viewingAll ? undefined : shops.scopeId ?? undefined} />
+          <Bookings rows={fresh} loading={!ready} max={6} desktop placeFor={placeFor} locationId={shops.viewingAll ? undefined : shops.scopeId ?? undefined} />
         </Card>
       </div>
     </>

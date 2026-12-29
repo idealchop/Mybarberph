@@ -12,7 +12,6 @@ rules_version = '2';
 //   * shops/{shopId}/private/*  owner may read; writes are server-only.
 //   * shops/{shopId}/bookings/* owner may read; writes are server-only (owner app, customers and
 //                               River Mobile all go through the API).
-//   * community_posts/*         readable by anyone, written by the server only.
 //   * everything else           closed.
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -43,11 +42,6 @@ service cloud.firestore {
         allow read: if isOwner(shopId);
         allow write: if false;
       }
-    }
-
-    match /community_posts/{postId} {
-      allow read: if true;
-      allow write: if false;
     }
 
     match /{document=**} {

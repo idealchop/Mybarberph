@@ -4,7 +4,7 @@
  * main pages (so they open offline even if not visited yet), and every same-origin JS/CSS/font/image already loaded.
  */
 // v1.0.45: /queue/new (Walk-in, Start the haircut) and /scan too: tapping them offline opened the offline page.
-export const OWNER_PAGES = ["/home", "/queue", "/queue/new", "/scan", "/sales", "/sales/profit", "/sales/barbers", "/history", "/settings", "/settings/shops", "/settings/services", "/moments"];
+export const OWNER_PAGES = ["/home", "/queue", "/queue/new", "/scan", "/sales", "/sales/profit", "/sales/barbers", "/history", "/settings", "/settings/shops", "/settings/services"];
 
 export function warmPages(path: string): string[] {
   const clean = path.split("?")[0]!.split("#")[0]!;

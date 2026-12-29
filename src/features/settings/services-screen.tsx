@@ -9,7 +9,7 @@ import { HomeServiceCard, HomeToggle } from "@/features/settings/home-service-ca
 import { LinkReviewList } from "./link-review";
 import { PayQrSettings } from "./pay-qr-settings";
 import { PageBack } from "@/components/shell/page-back";
-import { fileToDataUrl } from "@/features/community";
+import { fileToDataUrl } from "@/lib/image-data-url";
 import { BarberPortrait } from "@/features/settings/seat-list";
 import { useChairRequests } from "@/lib/chair-bookings";
 import {

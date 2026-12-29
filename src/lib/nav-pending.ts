@@ -2,7 +2,7 @@
 
 export const NAV_PENDING_TIMEOUT_MS = 6000;
 
-export const MAIN_TAB_PATHS = ["/home", "/queue", "/moments", "/settings"] as const;
+export const MAIN_TAB_PATHS = ["/home", "/queue", "/settings"] as const;
 
 let pending: string | null = null;
 let timeoutId: ReturnType<typeof setTimeout> | undefined;
@@ -78,7 +78,7 @@ export function pendingNavKey(pendingPath: string | null): string | undefined {
   if (!pendingPath) return undefined;
   if (pendingPath === "/home" || pendingPath === "/") return "home";
   if (pendingPath === "/queue" || pendingPath.startsWith("/queue/")) return "queue";
-  if (pendingPath === "/moments" || pendingPath.startsWith("/moments/")) return "moments";
+  if (pendingPath === "/settings" || pendingPath.startsWith("/settings/")) return "settings";
   return undefined;
 }
 

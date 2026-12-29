@@ -1,12 +1,6 @@
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  FEED_REUSE_MS,
-  _resetCommunityFeedCache,
-  communityFeedFresh,
-  rememberCommunityFeed,
-} from "@/features/community/feed-cache";
-import {
   NAV_PENDING_TIMEOUT_MS,
   _resetNavPending,
   clearNavPending,
@@ -23,10 +17,6 @@ import {
   shopLocationsHydrated,
 } from "@/lib/shop-locations";
 
-const post = (id: string) => ({
-  id, author: { name: "Shop" }, body: "Hi", images: [] as string[], likes: 0, reposts: 0, replies: [],
-});
-
 describe("v1.0.58 nav pending spinner", () => {
   beforeEach(() => { _resetNavPending(); vi.useFakeTimers(); });
   afterEach(() => { _resetNavPending(); vi.useRealTimers(); });
@@ -42,7 +32,7 @@ describe("v1.0.58 nav pending spinner", () => {
   });
 
   it("clears when the path updates, and after the 6 s fallback", () => {
-    startNavPending("/moments", "/home");
+    startNavPending("/sales", "/home");
     clearNavPending();
     expect(getNavPending()).toBeNull();
     startNavPending("/settings", "/home");
@@ -97,33 +87,6 @@ describe("v1.0.58 useShopLocations ready on remount", () => {
     expect(home).toContain("if (!ready) return <AppLoader />");
     expect(queue).toContain("if (!ready) return <AppLoader />");
     expect(manage).toContain("if (!shops.ready) return <AppLoader />");
-  });
-});
-
-describe("v1.0.58 Moments 60s cache reuse", () => {
-  beforeEach(() => { _resetCommunityFeedCache(); });
-  afterEach(() => { _resetCommunityFeedCache(); });
-
-  it("reuses the same shop feed inside 60 s and misses after that or for another shop", () => {
-    const now = 1_000_000;
-    expect(communityFeedFresh("shop-a", now)).toBe(false);
-    rememberCommunityFeed([post("p1")], "shop-a", now);
-    expect(communityFeedFresh("shop-a", now + FEED_REUSE_MS - 1)).toBe(true);
-    expect(communityFeedFresh("shop-a", now + FEED_REUSE_MS)).toBe(false);
-    expect(communityFeedFresh("shop-b", now + 1)).toBe(false);
-    expect(FEED_REUSE_MS).toBe(60_000);
-  });
-
-  it("mount skips reload while the cache is fresh; mutations still call reload", () => {
-    const src = readFileSync("src/features/community/feed.ts", "utf8");
-    expect(src).toContain("communityFeedFresh(cloud.shopId)");
-    expect(src).toContain("peekCommunityFeed()");
-    expect(src).toContain("void reload()");
-    expect(src).toMatch(/await reload\(\)/);
-    expect(src).toContain('op: "like"');
-    expect(src).toContain('op: "reply"');
-    expect(src).toContain('op: "post"');
-    expect(src).toContain('op: "delete"');
   });
 });
 

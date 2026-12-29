@@ -30,7 +30,7 @@ export const TERMS: LegalDoc = {
   ],
   sections: [
     { id: "about", title: "1. What Barbers.ph is", blocks: [
-      `${E.app} helps barbershops run their day: a walk-in and online queue, a booking QR for customers, a sales record, chair links for barbers, a shop listing and Moments, a feed for shop owners.`,
+      `${E.app} helps barbershops run their day: a walk-in and online queue, a booking QR for customers, a sales record, chair links for barbers, and a shop listing.`,
       `Your shop’s public listing can also be shown in River Mobile, the ${E.brand} app where customers find and book local providers.`,
     ] },
     { id: "responsibility", title: "2. Your responsibility vs River’s", blocks: [{ list: [
@@ -51,9 +51,9 @@ export const TERMS: LegalDoc = {
       "Honour bookings you accept, or decline them promptly so the customer can go elsewhere.",
     ] }] },
     { id: "plans", title: "5. Plans, payments and refunds", blocks: [{ list: [
-      "<b>Partner</b> is the entry tier for 1 shop: online bookings from River Mobile, the queue and Moments. Walk-ins: 10/day per shop (Manila time); Pro and Lifetime have unlimited walk-ins.",
-      "<b>Pro</b> is ₱499 per month for all features and 1 shop, and renews each month while active. Extra shops are not sold on Pro; upgrade to Lifetime to run more than one shop.",
-      "<b>Lifetime · 1–5 shops</b> is ₱10,000 one-time for all features and up to 5 shops. <b>Lifetime · 5+ shops</b> is ₱20,000 one-time for all features and unlimited shops. Lifetime means continued access for the life of the Service.",
+      "<b>Partner</b> is the entry tier for 1 shop: online bookings from River Mobile and the queue. Walk-ins: 10/day per shop (Manila time); Pro and Lifetime have unlimited walk-ins.",
+      "<b>Pro</b> is ₱499 per month per location for all features, and renews each month while active. Extra locations are not sold on Pro; upgrade to Lifetime to run more than one location.",
+      "<b>Lifetime · 1–10 locations</b> is ₱18,000 one-time for all features and up to 10 locations. <b>Lifetime · 20+ locations</b> is ₱50,000 one-time for all features and 20 or more locations, with no limit. Lifetime means continued access for the life of the Service.",
       "Plan payments are processed by PayMongo (cards, GCash, Maya and other methods offered). River does not store your full card number. Your plan changes only after PayMongo confirms the payment.",
       "Prices include VAT where applicable and are shown before you pay. If a monthly plan is not renewed, the shop returns to Partner at the end of the period; your data stays.",
       "Fees already paid are non-refundable except for duplicate or failed charges, or where Philippine law requires a refund. Contact us within 7 days about a billing problem.",
@@ -62,37 +62,33 @@ export const TERMS: LegalDoc = {
     { id: "public", title: "6. Public listing, photos and location", blocks: [
       "When you list your shop, its name, address, area, map location, hours, services and prices, logo and photos are public so customers can find you, including in River Mobile and on maps. You give River a non-exclusive, royalty-free licence to host, display and share this content for that purpose, and you confirm you have the rights to the photos you upload (including consent of any person shown).",
     ] },
-    { id: "community", title: "7. Moments posts", blocks: [{ list: [
-      "Keep posts honest, respectful and about running a shop. Do not post illegal, hateful, harassing, sexual or misleading content, other people’s personal data, or spam.",
-      "You keep ownership of what you post; River may host, display and moderate it, and may remove content or limit accounts that break these rules.",
-    ] }] },
-    { id: "use", title: "8. Acceptable use", blocks: [{ list: [
+    { id: "use", title: "7. Acceptable use", blocks: [{ list: [
       "Use the Services only for lawful business purposes.",
       "Do not misuse, copy, reverse-engineer, scrape or interfere with the Services, or try to get around security or payments.",
       "Do not create fake bookings, listings or reviews, or impersonate another shop.",
     ] }] },
-    { id: "availability", title: "9. Service availability and maps", blocks: [
+    { id: "availability", title: "8. Service availability and maps", blocks: [
       "We aim for high availability but cannot guarantee uninterrupted service. Keep your own records of important sales. Maps and distances are estimates based on third-party map data (including OpenStreetMap).",
     ] },
-    { id: "ip", title: "10. Intellectual property", blocks: [
+    { id: "ip", title: "9. Intellectual property", blocks: [
       `River owns the Services, including software and the ${E.brand}, ${E.app} and River Mobile names, logos and designs. Your shop name, logo and photos remain yours.`,
     ] },
-    { id: "termination", title: "11. Suspension and closing your account", blocks: [
+    { id: "termination", title: "10. Suspension and closing your account", blocks: [
       `We may suspend or close accounts that break these Terms, commit fraud or put others at risk. You can stop using the Services at any time and ask us to delete your account and shop by emailing ${E.privacyEmail} from the account’s email or mobile number (see the Privacy Policy).`,
     ] },
-    { id: "liability", title: "12. Limitation of liability", blocks: [
+    { id: "liability", title: "11. Limitation of liability", blocks: [
       "To the maximum extent permitted by law: River is not liable for indirect or consequential damages, lost profits, or the services you provide to your customers; and our total liability for any claim is limited to the plan fees you paid to River in the 12 months before the claim. Nothing in these Terms excludes liability that cannot be excluded under Philippine law.",
     ] },
-    { id: "indemnity", title: "13. Indemnification", blocks: [
+    { id: "indemnity", title: "12. Indemnification", blocks: [
       "You agree to indemnify River for claims arising from your shop’s services, your content (including photos and customer records you enter), or your violation of these Terms or the law.",
     ] },
-    { id: "changes", title: "14. Changes to these Terms", blocks: [
+    { id: "changes", title: "13. Changes to these Terms", blocks: [
       "We may update these Terms. We will show the new effective date and, for material changes, notify you in the app before they apply. Continuing to use the Services means you accept the updated Terms.",
     ] },
-    { id: "law", title: "15. Governing law and disputes", blocks: [
+    { id: "law", title: "14. Governing law and disputes", blocks: [
       "These Terms are governed by the laws of the Philippines. We will first try to resolve any dispute informally through support. Unresolved disputes are subject to the courts of Parañaque City.",
     ] },
-    { id: "contact", title: "16. Contact us", blocks: [{ list: [`Email: ${E.legalEmail}`, `Company: ${E.company}`, `Business address: ${E.address}`] }] },
+    { id: "contact", title: "15. Contact us", blocks: [{ list: [`Email: ${E.legalEmail}`, `Company: ${E.company}`, `Business address: ${E.address}`] }] },
   ],
 };
 
@@ -111,7 +107,6 @@ export const PRIVACY: LegalDoc = {
       "<b>Shop data:</b> shop name, address, branches, map location, phone, hours, services and prices, chairs and barber links, logo and photos.",
       "<b>Customer and booking records:</b> customer names or labels, mobile numbers or emails, services, times, status, chair, prices and payment status for walk-ins and online bookings.",
       "<b>Plan and payments:</b> your plan, amount, status and PayMongo reference. Card and e-wallet details are collected by PayMongo, not stored by River.",
-      "<b>Moments:</b> posts, photos, comments and likes.",
       "<b>Device and usage data:</b> app version, device and browser type, IP address, error logs and in-app activity.",
     ] }] },
     { id: "use", title: "2. How we use information", blocks: [
@@ -133,15 +128,13 @@ export const PRIVACY: LegalDoc = {
       { list: [
         "<b>Customers and River Mobile users:</b> your public shop listing, and the status of a booking to the customer who made it.",
         "<b>Service providers:</b> Google Firebase and Google Cloud (hosting, database, storage, sign-in), PayMongo (payments), SMS providers, and map services.",
-        "<b>Other shop owners:</b> your display name and photo with Moments posts.",
-        "<b>Authorities</b> when required by law or to protect rights and safety.",
+          "<b>Authorities</b> when required by law or to protect rights and safety.",
       ] },
       "Some service providers store data outside the Philippines (for example Google Cloud in Singapore). We use contracts and safeguards as required by the Data Privacy Act.",
     ] },
     { id: "retention", title: "5. How long we keep data", blocks: [{ list: [
       "Account and shop data: while your account is active.",
       "Booking, sales and payment records: 10 years, as required for tax and accounting records under the National Internal Revenue Code (NIRC), then deleted or anonymised.",
-      "Moments posts: until you delete them or your account.",
       "After your account is deleted we remove or anonymise personal data, shop photos and customer records within 30 days, except records we must keep by law.",
     ] }] },
     { id: "security", title: "6. Security", blocks: [{ list: [

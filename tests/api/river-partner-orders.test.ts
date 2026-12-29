@@ -17,7 +17,7 @@ const saved = { ...process.env };
 
 beforeAll(() => {
   Object.assign(process.env, { BARBERS_ENV: "dev", FIRESTORE_DATABASE_ID: "barbersdb-dev", RIVER_BRIDGE_REQUEST_SECRET_V1: SECRET, RIVER_DEV_API_KEY: DEV_KEY, RIVER_WEBHOOKS_ENABLED: "0" });
-  fs.store[`shops/${SHOP}`] = { name: "River Barbershop", listed: true, menu: [{ id: "haircut", name: "Haircut", durationMins: 30, price: 25000, kind: "haircut" }], branches: [] };
+  fs.store[`shops/${SHOP}`] = { name: "River Barbershop", listed: true, riverPartnerEnabled: true, menu: [{ id: "haircut", name: "Haircut", durationMins: 30, price: 25000, kind: "haircut" }], branches: [] };
 });
 beforeEach(() => { vi.spyOn(console, "info").mockImplementation(() => undefined); });
 afterAll(() => { process.env = saved; });
@@ -64,6 +64,21 @@ describe("River Partner API v1 (dev)", () => {
     expect(fs.store[`riverOrders/${booking.id}`]).toMatchObject({ shopId: SHOP });
     const got = await getRoute(req("GET", `/api/river/v1/shops/${SHOP}/bookings/${booking.id}`), p({ shopId: SHOP, id: booking.id }));
     expect((await got.json()).order.status).toBe("requested");
+  });
+
+  it("rejects new River Mobile bookings while River Partner is off", async () => {
+    const shop = fs.store['shops/' + SHOP] as Record<string, unknown>;
+    shop.riverPartnerEnabled = false;
+    try {
+      const res = await createRoute(req("POST", "/api/river/v1/shops/" + SHOP + "/bookings", { customerName: "Ana", serviceIds: ["haircut"] }), p({ shopId: SHOP }));
+      // A signed request includes an idempotency key.
+      const signed = await createRoute(req("POST", "/api/river/v1/shops/" + SHOP + "/bookings", { customerName: "Ana", serviceIds: ["haircut"] }, key()), p({ shopId: SHOP }));
+      expect(res.status).toBe(400);
+      expect(signed.status).toBe(400);
+      expect(JSON.stringify(await signed.json())).toContain("Shop not found");
+    } finally {
+      shop.riverPartnerEnabled = true;
+    }
   });
 
   it("TC-RB-API-04 writes without Idempotency-Key are 400", async () => {

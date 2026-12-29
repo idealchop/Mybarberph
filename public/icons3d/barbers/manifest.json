@@ -355,6 +355,18 @@
         "webp256": "256/empty-bookings.webp",
         "webp128": "128/empty-bookings.webp"
       }
+    },
+    {
+      "concept": "settings",
+      "group": "nav",
+      "aliases": [
+        "gear",
+        "preferences"
+      ],
+      "files": {
+        "webp256": "256/settings.webp",
+        "webp128": "128/settings.webp"
+      }
     }
   ]
 }

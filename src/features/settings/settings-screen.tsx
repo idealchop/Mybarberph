@@ -3,7 +3,11 @@
 import { AppLoader } from "@/components/common/app-loader";
 import { AppVersion } from "@/components/common/app-version";
 import { useCloud } from "@/lib/cloud";
-import { ChevronRight, LogOut, MapPin, Pencil, KeyRound } from "lucide-react";
+import { ChevronRight, LogOut, MapPin, Pencil, KeyRound, Star } from "lucide-react";
+import { usePwaInstall } from "@/lib/pwa";
+import { ReviewFeedbackSheet } from "./review-feedback-sheet";
+import { EWalletCard } from "./e-wallet-card";
+import { useRiverPartner } from "@/lib/river-partner";
 import { RiverIcon } from "@/components/common/river-icon";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -30,7 +34,10 @@ export function SettingsScreen() {
   const { tier } = useTier();
   const router = useRouter();
   const [partnerOn, setPartnerOn] = useState(false);
+  const installed = usePwaInstall().state === "installed";
+  const [reviewOpen, setReviewOpen] = useState(false);
   const { user } = useSession();
+  const riverPartner = useRiverPartner();
   const { requireAuth } = useAuthGate();
   const paid = tier === "paid";
   const place = shops.viewingAll
@@ -40,8 +47,8 @@ export function SettingsScreen() {
 
   const links = [
     { href: "/settings/services", icon: "services" as const, title: "Services", subtitle: "Haircut and other services" },
-    { href: "/history", icon: "orders" as const, title: "History", subtitle: "Past visits and bookings" },
     { href: "/settings/billing", icon: "billing" as const, title: "Plan & billing", subtitle: `Partner · Pro ${PAID_PER_MO} · Lifetime` },
+    { href: "/settings/river-partner", icon: "bookings" as const, title: "River Partner", subtitle: riverPartner.enabled ? "On · Your locations are in the River Mobile App" : "Show all your locations in the River Mobile App" },
     // Always linked (Shops PH v2 / Jimboy 2026-11-09): page shows Installed + Open app when already on the home screen.
     { href: "/settings/install", icon: "install" as const, title: "Install app", subtitle: "Open Barbers.ph from your home screen" },
   ];
@@ -103,7 +110,14 @@ export function SettingsScreen() {
       {user ? <LinkReviewList heading className="mt-4" /> : null}
 
 
-      <LocationCard shops={shops} />
+      {reviewOpen ? <ReviewFeedbackSheet onClose={() => setReviewOpen(false)} /> : null}
+
+      {riverPartner.enabled ? (
+        <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-2 lg:gap-4 [&>section]:mt-0">
+          <LocationCard shops={shops} />
+          <EWalletCard />
+        </div>
+      ) : <LocationCard shops={shops} />}
 
       <div className="mt-6 grid grid-cols-1 gap-4">
         <Card padding="none" className="px-3.5 py-1.5">
@@ -112,6 +126,18 @@ export function SettingsScreen() {
             {links.map((it) => {
               return (
                 <li key={it.href}>
+                  {it.href === "/settings/install" && installed ? (
+                    <button type="button" onClick={() => setReviewOpen(true)} aria-haspopup="dialog" className="block w-full cursor-pointer rounded-tile text-left">
+                      <ListItem
+                        variant="row"
+                        className="py-2"
+                        leading={<span className="inline-flex size-10 items-center justify-center rounded-tile bg-grey-100"><Star size={20} strokeWidth={1.75} aria-hidden /></span>}
+                        title="Review & Feedback"
+                        subtitle="Rate Barbers.ph and share your feedback"
+                        trailing={<ChevronRight size={20} strokeWidth={1.75} className="text-subtle" />}
+                      />
+                    </button>
+                  ) : (
                   <Link href={it.href} className="block rounded-tile">
                     <ListItem
                       variant="row"
@@ -122,6 +148,7 @@ export function SettingsScreen() {
                       trailing={<ChevronRight size={20} strokeWidth={1.75} className="text-subtle" />}
                     />
                   </Link>
+                  )}
                 </li>
               );
             })}
@@ -181,7 +208,7 @@ function LocationCard({ shops }: { shops: ReturnType<typeof useShopLocations> })
     { id: ALL_LOCATIONS, name: "All locations", detail: "Every shop on one screen" },
   ];
   return (
-    <section className="mt-3 rounded-card bg-surface px-4 py-4 shadow-card">
+    <section className="mt-3 flex flex-col rounded-card bg-surface px-4 py-4 shadow-card ring-1 ring-inset ring-[#ECEBE8]">
       <p className="text-[13px] font-semibold text-muted">Location</p>
       {shops.enabled ? (
         <ul className="mt-3 flex flex-col gap-2">
@@ -208,7 +235,7 @@ function LocationCard({ shops }: { shops: ReturnType<typeof useShopLocations> })
       ) : (
         <p className="mt-2 text-[14.5px] font-semibold">One shop. Turn on multiple shops in Manage Locations.</p>
       )}
-      <Button className="mt-4" href="/settings/shops" size="md" fullWidth variant="secondary">Manage Locations</Button>
+      <div className="mt-auto pt-4"><Button href="/settings/shops" size="md" fullWidth variant="secondary">Manage Locations</Button></div>
     </section>
   );
 }

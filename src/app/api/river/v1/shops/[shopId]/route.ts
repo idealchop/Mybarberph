@@ -1,13 +1,16 @@
 import { json, notFound } from "@/lib/server/auth";
 import { withRiver } from "@/lib/server/river";
-import { getPublicShop } from "@/lib/server/shops";
+import { publicShop, shopRef, type ShopDoc } from "@/lib/server/shops";
 
 export const dynamic = "force-dynamic";
 
-/** GET — one listed shop. Scope shops:read. */
+/** GET — one listed shop whose owner enabled River Partner. Scope shops:read. */
 export async function GET(req: Request, { params }: { params: Promise<{ shopId: string }> }) {
   return withRiver(req, { scope: "shops:read" }, async () => {
-    const shop = await getPublicShop((await params).shopId);
-    return shop ? json({ shop }) : notFound("Shop not found");
+    const id = (await params).shopId;
+    if (!/^[\w-]{6,128}$/.test(id)) return notFound("Shop not found");
+    const snap = await shopRef(id).get();
+    const d = snap.exists ? snap.data() as ShopDoc : undefined;
+    return d?.listed && d.riverPartnerEnabled === true ? json({ shop: publicShop(id, d) }) : notFound("Shop not found");
   });
 }

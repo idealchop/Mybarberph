@@ -18,7 +18,7 @@ export async function POST(req: Request) {
     if (r.limited) {
       return json({
         limited: true, quota: r.quota,
-        upgrade: "You've used your 10 Companion questions for this month on Partner. Upgrade to Pro or Lifetime for unlimited chat, weekly tips and goals.",
+        upgrade: "You've used your 10 Companion questions for this month on Partner. Upgrade to Pro for unlimited chat, weekly tips and goals.",
       }, 402);
     }
     return json({ limited: false, quota: r.quota, message: r.message, user: r.user });

@@ -65,15 +65,9 @@ test.describe("Sign-in sheet opens once per visit", () => {
     await sheet.getByRole("button", { name: "Close" }).click();
     await expect(sheet).toBeHidden();
     // Guest browsing still works after dismissing; the sheet doesn't come back in this visit.
-    await page.getByRole("link", { name: /Queue/ }).first().click();
+    await page.getByRole("link", { name: /Seats/ }).first().click();
     await expect(page).toHaveURL(/\/queue/);
     await page.waitForTimeout(1500);
-    await expect(page.getByRole("dialog", { name: "Sign up or log in" })).toHaveCount(0);
-  });
-
-  test("TC-AUTH-NEG-05 Given a guest on Moments, then the sign-in sheet does not open by itself", async ({ page }) => {
-    await page.goto("/moments", { waitUntil: "domcontentloaded" });
-    await page.waitForTimeout(4000);
     await expect(page.getByRole("dialog", { name: "Sign up or log in" })).toHaveCount(0);
   });
 });

@@ -21,7 +21,6 @@ import type { ChairRequest } from "@/lib/booking-types";
  *   shops/{shopId}/private/{key}   owner-only app state (menu, chairs, locations, …) as JSON
  *   shops/{shopId}/bookings/{id}   walk-ins and online bookings
  *   chairLinks/{token}             barber link → shop/chair (server-only)
- *   community_posts/{id}           community feed
  * The browser never talks to Firestore directly; every read/write goes through these helpers.
  */
 
@@ -31,9 +30,11 @@ export const STATE_KEYS: Record<string, string> = {
   "barbers.shop-menu": "menu",
   "barbers.shop-chairs": "chairs",
   "barbers.shop-locations": "locations",
-  "barbers.community.v1": "community",
   "barbers.home-service": "home",
   "barbers.sales-groups": "salesGroups",
+  "barbers.owner-seats": "ownerSeats",
+  "barbers.river-partner": "riverPartner",
+  "barbers.e-wallet": "eWallet",
 };
 /** Keys a barber link may write. */
 /** State a chair link may write directly: none. Barbers change only their own name (setBarberName). */
@@ -80,6 +81,8 @@ export interface ShopDoc {
   /** Home service settings (River Mobile only), mirrored from the "barbers.home-service" state. */
   homeService?: import("@/lib/home-service-model").HomeServiceFile;
   listed: boolean;
+  /** Owner opt-in: all locations are available in the River Mobile App. */
+  riverPartnerEnabled?: boolean;
   createdAt: number;
   updatedAt: number;
   /**
@@ -184,11 +187,30 @@ export async function putState(shopId: string, key: string, raw: string, actor: 
   const docId = STATE_KEYS[key];
   if (!docId) throw new Error("Unknown key");
   if (raw.length > 400_000) throw new Error("Too large");
-  const prevRaw = docId === "community" ? undefined : ((await shopRef(shopId).collection("private").doc(docId).get()).data()?.json as string | undefined);
+  const prevRaw = (await shopRef(shopId).collection("private").doc(docId).get()).data()?.json as string | undefined;
   const parsed = JSON.parse(raw) as Record<string, unknown>;
+  if (docId === "riverPartner" && (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || typeof parsed.enabled !== "boolean")) throw new Error("Choose whether River Partner is on or off.");
+  if (docId === "eWallet") {
+    const on = (await loadState(shopId, ["barbers.river-partner"]))["barbers.river-partner"];
+    const { parseRiverPartner, parseWallet } = await import("@/lib/river-partner-model");
+    if (!parseRiverPartner(on).enabled) throw new Error("Turn on River Partner to use your E-wallet.");
+    const before = parseWallet(prevRaw);
+    const after = parseWallet(raw);
+    // The owner can save requests, but cannot change the actual wallet balance from the browser.
+    if (!parsed || parsed.balanceCentavos !== before.balanceCentavos || !Array.isArray(parsed.transactions) || after.transactions.length !== parsed.transactions.length) throw new Error("Invalid E-wallet data.");
+    const prior = new Map(before.transactions.map((t) => [t.id, t]));
+    for (const t of after.transactions) {
+      const old = prior.get(t.id);
+      if (t.status === "completed" && (!old || JSON.stringify(old) !== JSON.stringify(t))) throw new Error("Invalid E-wallet transaction.");
+      if (old && old.status !== "pending" && JSON.stringify(old) !== JSON.stringify(t)) throw new Error("Invalid E-wallet transaction.");
+    }
+  }
   const batch = db().batch();
   batch.set(shopRef(shopId).collection("private").doc(docId), { json: raw, updatedAt: Date.now() });
   const now = Date.now();
+  if (docId === "riverPartner") {
+    batch.set(shopRef(shopId), { riverPartnerEnabled: parsed.enabled === true, updatedAt: now }, { merge: true });
+  }
   if (docId === "profile") {
     const name = str(parsed.name, 80).trim();
     batch.set(shopRef(shopId), {
@@ -224,17 +246,17 @@ export async function putState(shopId: string, key: string, raw: string, actor: 
     batch.set(shopRef(shopId), { homeService: parseHomeFile(parsed), updatedAt: now }, { merge: true });
   }
   if (docId === "locations") {
-    // Plan limit: Partner and Pro run 1 shop, Lifetime 1–5 up to 5, Lifetime 5+ unlimited.
+    // Plan limit: Partner and Pro run 1 location, Lifetime 1–10 up to 10, Lifetime 20+ unlimited.
     const cur = ((await shopRef(shopId).get()).data() ?? {}) as ShopDoc;
     const limit = maxLocations(entitledPlan(effectivePlan(cur)));
     // Shops already saved stay usable (e.g. after a plan lapses); only adding past the limit is refused.
     const had = Array.isArray(cur.branches) ? cur.branches.length : 0;
     if (parsed.enabled && Array.isArray(parsed.branches) && parsed.branches.length > Math.max(limit, had)) {
-      throw Object.assign(new Error(`Your plan allows ${limit} shop${limit === 1 ? "" : "s"}. Upgrade to Lifetime for more.`), { status: 403 });
+      throw Object.assign(new Error(`Your plan allows ${limit} shop${limit === 1 ? "" : "s"}. One-time plans are currently unavailable.`), { status: 403 });
     }
     const branches = (Array.isArray(parsed.branches) ? parsed.branches : []) as Record<string, unknown>[];
     batch.set(shopRef(shopId), {
-      branches: parsed.enabled ? branches.slice(0, 20).map((b) => ({ id: str(b.id, 60), name: str(b.name, 80), address: str(b.address), area: str(b.area, 120), location: loc(b.location), priceOverrides: toCentavos(cleanOverrides(b.priceOverrides)) })) : [],
+      branches: parsed.enabled ? branches.slice(0, 200).map((b) => ({ id: str(b.id, 60), name: str(b.name, 80), address: str(b.address), area: str(b.area, 120), location: loc(b.location), priceOverrides: toCentavos(cleanOverrides(b.priceOverrides)) })) : [],
       updatedAt: now,
     }, { merge: true });
   }
@@ -254,7 +276,7 @@ export async function putState(shopId: string, key: string, raw: string, actor: 
   }
   await batch.commit();
   await bumpQueueRev(shopId);
-  if (prevRaw !== undefined || docId !== "community") await stateActivity(shopId, docId, prevRaw, raw, actor);
+  await stateActivity(shopId, docId, prevRaw, raw, actor);
 }
 
 const STATUSES = new Set(["requested", "accepted", "in_chair", "done", "declined", "cancelled"]);
@@ -726,6 +748,10 @@ export async function publicBarbers(shopId: string, locationId: string) {
 export async function createPublicBooking(shopId: string, input: { serviceId?: string; serviceIds?: string[]; contact?: string; customerLabel?: string; slotLabel?: string; payWhere?: string; payPref?: string; locationId?: string; source: "qr" | "river" | "river_mobile"; externalId?: string; customerRef?: string; scheduledAt?: number; barberId?: string }) {
   const shop = await getPublicShop(shopId);
   if (!shop) throw new Error("Shop not found");
+  if (input.source === "river" || input.source === "river_mobile") {
+    const d = (await shopRef(shopId).get()).data() as ShopDoc | undefined;
+    if (d?.riverPartnerEnabled !== true) throw new Error("Shop not found");
+  }
   const ids = (Array.isArray(input.serviceIds) && input.serviceIds.length ? input.serviceIds : [input.serviceId]).filter(Boolean);
   const branchOk = input.locationId && shop.branches.some((b) => b.id === input.locationId);
   // No location on the link = the main shop ("home"), which can have its own prices too.

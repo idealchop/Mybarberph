@@ -1,7 +1,7 @@
 import { riverIconSrc, type RiverIconName } from "@/components/common/river-icon";
 
-/** Barbers.ph 3D icons: Home (barbershop), Queue (barber ticket), Moments (sparkle with scissors). */
-const NAME: Record<string, RiverIconName> = { home: "home", queue: "orders", moments: "moments" };
+/** Barbers.ph 3D icons: Home (barbershop), Seats (barber pole), Settings (gears). */
+const NAME: Record<string, RiverIconName> = { home: "home", queue: "pole", settings: "settings" };
 
 /** Inactive items are muted (greyscale, faded); the active item is full colour. */
 export function NavIcon3D({ name, size, active }: { name: string; size: number; active?: boolean }) {

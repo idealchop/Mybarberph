@@ -5,7 +5,8 @@ import { entitledPlan } from "@/lib/entitlements";
 describe("plans", () => {
   it("TC-PLAN-HP-01 known plans map to their tier and limits", () => {
     expect(tierForPlan("pro_499")).toBe("paid");
-    expect(maxLocations("lifetime_5")).toBe(5);
+    expect(maxLocations("lifetime_5")).toBe(10);
+    expect(maxLocations("lifetime_unlimited")).toBe(Infinity);
     expect(walkInLimit("partner")).toBe(PARTNER_WALKINS_PER_DAY);
     expect(walkInLimit("pro_499")).toBe(Infinity);
   });
@@ -18,10 +19,11 @@ describe("plans", () => {
     expect(normalizePlan("")).toBe("partner");
     expect(normalizePlan(null)).toBe("partner");
   });
-  it("TC-PLAN-ODD-02 cheapest plan for a shop count (boundaries 1, 5, 6)", () => {
+  it("TC-PLAN-ODD-02 cheapest plan for a location count (boundaries 1, 10, 11)", () => {
     expect(planForLocations(1).id).toBe("pro_499");
-    expect(planForLocations(5).id).toBe("lifetime_5");
-    expect(planForLocations(6).id).toBe("lifetime_unlimited");
+    expect(planForLocations(10).id).toBe("lifetime_5");
+    expect(planForLocations(11).id).toBe("lifetime_unlimited");
+    expect(planForLocations(20).id).toBe("lifetime_unlimited");
   });
   it("TC-PLAN-HP-02 plan limits off (test phase) entitles every shop to all features", () => {
     delete process.env.PLAN_LIMITS_ENABLED;

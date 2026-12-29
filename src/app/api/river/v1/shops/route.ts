@@ -22,7 +22,7 @@ async function listShops(req: Request) {
   const radius = Math.min(200, Number(q.get("radiusKm")) || 25);
   const limit = Math.min(100, Number(q.get("limit")) || 50);
   const snap = await adminDb().collection("shops").where("listed", "==", true).limit(500).get();
-  let shops = snap.docs.map((d) => publicShop(d.id, d.data() as ShopDoc)).map((s) => ({ ...s, distanceKm: null as number | null }));
+  let shops = snap.docs.filter((d) => (d.data() as ShopDoc).riverPartnerEnabled === true).map((d) => publicShop(d.id, d.data() as ShopDoc)).map((s) => ({ ...s, distanceKm: null as number | null }));
   if (Number.isFinite(lat) && Number.isFinite(lng) && q.get("lat") && q.get("lng")) {
     shops = shops
       .filter((s) => s.location)

@@ -29,7 +29,7 @@ export async function homeOffer(shopId: string, shop: ShopDoc, locationId: strin
   const cfg = file.locations[locationId];
   const place = placeOf(shop, locationId);
   const services = servicesFor(shop, file.serviceIds, locationId);
-  if (!shop.listed || !cfg?.enabled || !place?.location || !services.length) return null;
+  if (!shop.listed || shop.riverPartnerEnabled !== true || !cfg?.enabled || !place?.location || !services.length) return null;
   const dist = customer ? Math.round(distanceKm(customer, place.location) * 100) / 100 : null;
   if (dist != null && dist > cfg.radiusKm) return null;
   return {
@@ -70,7 +70,7 @@ async function homeBookingsOn(shopId: string, ymd: string) {
 /** Free 30-min start times for a day. A slot is full when every home barber (or the named one) has a visit then. */
 export async function homeSlotsFor(shopId: string, locationId: string, ymd: string, barberId?: string) {
   const shop = await shopDoc(shopId);
-  if (!shop) throw new Error("Shop not found");
+  if (!shop || shop.riverPartnerEnabled !== true) throw new Error("Shop not found");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) throw new Error("date must be YYYY-MM-DD");
   const cfg = parseHomeFile(shop.homeService).locations[locationId];
   if (!cfg?.enabled) throw new Error("Home service is off for this location");
@@ -96,7 +96,7 @@ export interface HomeBookingInput {
 /** Creates a River Mobile home-service booking after validating service, radius, hours and barber. */
 export async function createHomeBooking(shopId: string, input: HomeBookingInput) {
   const shop = await shopDoc(shopId);
-  if (!shop || !shop.listed) throw new Error("Shop not found");
+  if (!shop || !shop.listed || shop.riverPartnerEnabled !== true) throw new Error("Shop not found");
   const locationId = s(input.locationId, 60) || "home";
   const name = s(input.customerName, 80);
   const address = s(input.address, 300);

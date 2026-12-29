@@ -7,7 +7,7 @@ import { APP_SCROLL_ID } from "@/lib/app-scroll";
 import { Button } from "@/components/common/button";
 import { OfflineBanner } from "@/components/common/offline-banner";
 import { AuthGateProvider } from "@/components/auth/auth-gate-provider";
-import { BarberChair } from "@/components/art";
+import { RiverIcon } from "@/components/common/river-icon";
 import { onlineOpenToday, useQueueRequests } from "@/lib/chair-bookings";
 import { useTier } from "@/lib/tier";
 import { pendingNavKey } from "@/lib/nav-pending";
@@ -17,13 +17,15 @@ import { activeKeyFor, appNav } from "./nav";
 import { NavSpinner, useNavPending } from "./nav-spinner";
 import { ShopTabBar } from "./shop-tab-bar";
 
-function ShopQrPromo() {
+function ShopLocationsPromo() {
   return (
     <div className="relative rounded-card bg-grey-100 px-4 pb-4 pt-[78px]">
-      <div className="absolute inset-x-0 -top-9 flex justify-center"><BarberChair size={150} /></div>
-      <b className="block text-[14.5px]">Shop QR code</b>
-      <small className="mb-3 mt-0.5 block text-[12.5px] font-semibold text-ink/55">Customers scan to book</small>
-      <Button size="sm" fullWidth href="/qr">Get QR code</Button>
+      <div className="pointer-events-none absolute inset-x-0 -top-10 flex justify-center">
+        <RiverIcon name="pole" size={112} className="drop-shadow-[0_6px_8px_rgba(28,25,23,0.12)]" />
+      </div>
+      <b className="block text-[14.5px]">Shop locations</b>
+      <small className="mb-3 mt-0.5 block text-[12.5px] font-semibold text-ink/55">Add or switch your branches</small>
+      <Button size="sm" fullWidth href="/settings/shops">Manage locations</Button>
     </div>
   );
 }
@@ -42,7 +44,7 @@ function PartnerPlanCard() {
 
 const FOCUS = ["/queue/new", "/settings/edit", "/companion"];
 
-/** Home, Queue, and Moments. Paid shops get the QR card. Account is the avatar on Home. */
+/** Home, Seats, and Settings. Paid shops get the Shop locations card. Account is the avatar on Home. */
 export function ShopShell({ children }: { children: ReactNode }) {
   const pathname = usePathname() || "/";
   const { tier } = useTier();
@@ -65,14 +67,14 @@ export function ShopShell({ children }: { children: ReactNode }) {
       {focus ? (
         // Full-screen flows (no tab bar) keep normal page scrolling.
         <div className="flex min-h-dvh bg-canvas text-ink">
-          <div className="hidden lg:flex"><Sidebar className="sticky top-0 h-dvh" brand={<Link href="/home" aria-label="Barbers.ph home"><Brand /></Link>} items={items} activeKey={active} footer={paid ? <ShopQrPromo /> : <PartnerPlanCard />} /></div>
+          <div className="hidden lg:flex"><Sidebar className="sticky top-0 h-dvh" brand={<Link href="/home" aria-label="Barbers.ph home"><Brand /></Link>} items={items} activeKey={active} footer={paid ? <ShopLocationsPromo /> : <PartnerPlanCard />} /></div>
           <main className="min-w-0 flex-1">{children}</main>
         </div>
       ) : (
         // v1.0.18 app shell: exactly the visible viewport. The content is the ONLY scroller; the tab bar is a plain
         // flex child under it (no position:fixed, no JS offsets), so iOS can't leave it floating mid-screen.
         <div className="app-shell flex bg-canvas text-ink">
-          <div className="hidden lg:flex"><Sidebar className="h-full overflow-y-auto" brand={<Link href="/home" aria-label="Barbers.ph home"><Brand /></Link>} items={items} activeKey={active} footer={paid ? <ShopQrPromo /> : <PartnerPlanCard />} /></div>
+          <div className="hidden lg:flex"><Sidebar className="h-full overflow-y-auto" brand={<Link href="/home" aria-label="Barbers.ph home"><Brand /></Link>} items={items} activeKey={active} footer={paid ? <ShopLocationsPromo /> : <PartnerPlanCard />} /></div>
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
             <AppScroller pathname={pathname}>{children}</AppScroller>
             <ShopTabBar items={tabs} activeKey={active ?? ""} />

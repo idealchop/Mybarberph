@@ -1,7 +1,7 @@
 import { badRequest, getCaller, json, unauthorized } from "@/lib/server/auth";
 import { createPaymongoCheckout, hasPaymongo } from "@/lib/server/paymongo";
 import { ensureShop } from "@/lib/server/shops";
-import { PLANS } from "@/lib/plans";
+import { isPlanUnavailable, ONE_TIME_UNAVAILABLE_MESSAGE, PLANS } from "@/lib/plans";
 
 export const runtime = "nodejs";
 
@@ -10,6 +10,7 @@ export async function POST(req: Request) {
   const me = await getCaller(req);
   if (!me) return unauthorized();
   const body = (await req.json().catch(() => ({}))) as { plan?: string };
+  if (isPlanUnavailable(body?.plan)) return json({ error: ONE_TIME_UNAVAILABLE_MESSAGE, code: "bad_request" }, 400);
   const plan = PLANS.find((p) => p.id === body.plan && p.amountCentavos > 0);
   if (!plan) return badRequest("Pick a paid plan.");
   if (!hasPaymongo()) return json({ error: "Online payments are not configured yet (PAYMONGO_SECRET_KEY).", code: "not_configured" }, 503);

@@ -2,7 +2,7 @@
 import { Camera, ChevronLeft, Lock } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/common/button";
-import { fileToDataUrl } from "@/features/community";
+import { fileToDataUrl } from "@/lib/image-data-url";
 import { saveBarberSelf, useCloud } from "@/lib/cloud";
 import { HOME_LOCATION_ID, useShopLocations } from "@/lib/shop-locations";
 

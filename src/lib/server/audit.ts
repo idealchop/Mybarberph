@@ -2,7 +2,7 @@ import "server-only";
 
 /**
  * Structured audit line for mutations that do not belong in the owner's activity feed
- * (community posts, photo uploads). Cloud Logging indexes the JSON on App Hosting, so
+ * (photo uploads). Cloud Logging indexes the JSON on App Hosting, so
  * `jsonPayload.kind="audit"` finds every entry. Never put tokens, secrets or message bodies here.
  * Feed-worthy shop changes use logActivity() in ./activity.ts (shops/{shopId}/activity).
  */

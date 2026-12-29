@@ -274,3 +274,29 @@ export function useShopChairs(options?: { all?: boolean; locationId?: string }) 
   const settled = options?.all ? ready : ready && loc.ready;
   return { chairs: settled ? filtered : [], ready: settled };
 }
+
+/** Updates only a barber's income split, shared with the barber editor and sales. */
+export function setBarberShare(id: string, pct: number | null): string {
+  if (pct !== null && (!Number.isInteger(pct) || pct < 0 || pct > 100)) return "Set the barber’s share from 0 to 100%, or pick None.";
+  const cur = readChairs();
+  if (!cur.some((c) => c.id === id)) return "This barber is no longer available.";
+  try {
+    writeChairs(cur.map((c) => c.id === id ? { ...c, sharePct: pct, shareSet: pct !== null } : c));
+    return "";
+  } catch {
+    return "Couldn’t save the commission. Try again.";
+  }
+}
+
+/** Updates only a barber's photo (compressed data URL, or "" to remove it), shared with the barber editor. */
+export function setBarberPhoto(id: string, photoUrl: string): string {
+  if (photoUrl && (!/^data:image\/(jpeg|png|webp);base64,/.test(photoUrl) || photoUrl.length > 400_000)) return "Use a JPG, PNG or WebP photo under 300 KB.";
+  const cur = readChairs();
+  if (!cur.some((c) => c.id === id)) return "This barber is no longer available.";
+  try {
+    writeChairs(cur.map((c) => c.id === id ? { ...c, photoUrl: photoUrl || undefined } : c));
+    return "";
+  } catch {
+    return "Couldn’t save the photo. Try a smaller one.";
+  }
+}

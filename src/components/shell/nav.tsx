@@ -6,8 +6,8 @@ export const ic = { size: 20, strokeWidth: 1.75 } as const;
 
 const BASE = [
   { key: "home", label: "Home", href: "/home" },
-  { key: "queue", label: "Queue", href: "/queue" },
-  { key: "moments", label: "Moments", href: "/moments" },
+  { key: "queue", label: "Seats", href: "/queue" },
+  { key: "settings", label: "Settings", href: "/settings" },
 ] as const;
 
 /** Paid and Partner share the same three places, with River Mobile 3D icons. */
@@ -17,7 +17,7 @@ export function appNav(activeKey: string | undefined, size: number): NavItem[] {
 
 export function activeKeyFor(pathname: string): string | undefined {
   if (pathname === "/queue" || pathname.startsWith("/queue/")) return "queue";
-  if (pathname === "/moments" || pathname.startsWith("/moments/")) return "moments";
+  if (pathname === "/settings" || pathname.startsWith("/settings/")) return "settings";
   if (pathname === "/home" || pathname === "/") return "home";
   return undefined;
 }

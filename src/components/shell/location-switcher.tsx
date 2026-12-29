@@ -15,8 +15,8 @@ export function filterLocations<T extends SwitcherOption>(list: T[], q: string):
  * Header location picker (Jimboy, 2026-10-21): a small label + chevron that opens a bottom sheet with
  * search, a scrolling list and a check on the selected one. Made for 10+ locations.
  */
-export function LocationSwitcher({ value, options, allId, onChange, label, loading, className = "" }: {
-  value: string; options: SwitcherOption[]; allId?: string; onChange: (id: string) => void; label: string; loading?: boolean; className?: string;
+export function LocationSwitcher({ value, options, allId, onChange, label, loading, className = "", prominent = false }: {
+  prominent?: boolean; value: string; options: SwitcherOption[]; allId?: string; onChange: (id: string) => void; label: string; loading?: boolean; className?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
@@ -25,8 +25,9 @@ export function LocationSwitcher({ value, options, allId, onChange, label, loadi
   return (
     <>
       <button type="button" aria-haspopup="dialog" aria-label={`Location: ${label}. Change location`} onClick={() => setOpen(true)}
-        className={`relative inline-flex min-w-0 items-center gap-0.5 after:absolute after:-inset-y-2 after:inset-x-0 after:content-[''] ${className}`}>
-        <span className="truncate">{label}</span>
+        className={`relative inline-flex min-w-0 items-center ${prominent ? "cursor-pointer gap-2 rounded-full border border-[#E7E5E1] bg-white py-1.5 pl-1.5 pr-3.5 text-[14px] font-semibold text-ink shadow-[0_1px_2px_rgba(28,25,23,0.05),0_4px_12px_-6px_rgba(28,25,23,0.12)] transition-colors hover:border-[#D6D3CD] hover:bg-[#FAFAF9] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink" : "gap-0.5"} after:absolute after:-inset-y-2 after:inset-x-0 after:content-[''] ${className}`}>
+        {prominent ? <span className="inline-flex size-8 flex-none items-center justify-center rounded-full bg-[#F4F4F2] text-ink" aria-hidden><MapPin size={16} strokeWidth={1.8} /></span> : null}
+        <span className={prominent ? "min-w-0 flex-1 truncate text-left" : "truncate"}>{label}</span>
         {loading ? <Loader2 size={12} strokeWidth={2.4} className="flex-none animate-spin" aria-label="Loading" /> : <ChevronDown size={13} strokeWidth={2.2} className="flex-none" aria-hidden />}
       </button>
       {open ? (

@@ -1,10 +1,10 @@
 /**
  * Which pages open the sign-in sheet by themselves for a signed-out visitor (once per visit).
  * Public/guest pages never do: booking and schedule (/book), the customer's ticket, barber links (/b/…),
- * Moments, privacy, terms and map credits. Most of these live outside the shop shell; listing them here keeps
+ * privacy, terms and map credits. Most of these live outside the shop shell; listing them here keeps
  * the rule in one place if they move.
  */
-const GUEST_PAGES = ["/book", "/b", "/moments", "/privacy", "/terms", "/settings/map-credits", "/ticket"];
+const GUEST_PAGES = ["/book", "/b", "/privacy", "/terms", "/settings/map-credits", "/ticket"];
 
 export function autoOpensLogin(pathname: string): boolean {
   const p = pathname.split("?")[0]!.replace(/\/+$/, "") || "/";
