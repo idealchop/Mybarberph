@@ -40,7 +40,10 @@ export function seatName(seat: Pick<OwnerSeat, "name" | "number">) {
 
 export function normalizeSeats(raw: unknown): OwnerSeat[] {
   try {
-    const parsed = typeof raw === "string" ? JSON.parse(raw) as unknown : raw;
+    const stored = typeof raw === "string" ? JSON.parse(raw) as unknown : raw;
+    // Older shops saved only the array. Newer saves also keep which locations were initialized.
+    const parsed = stored && typeof stored === "object" && !Array.isArray(stored)
+      ? (stored as { seats?: unknown }).seats : stored;
     if (!Array.isArray(parsed)) return [];
     const seen = new Set<string>();
     const out: OwnerSeat[] = [];
@@ -76,9 +79,72 @@ function readSeats(): OwnerSeat[] {
   }
 }
 
-function writeSeats(next: OwnerSeat[]) {
-  cloudStorage.setItem(OWNER_SEATS_KEY, JSON.stringify(next));
+function readSeededLocations(raw = cloudStorage.getItem(OWNER_SEATS_KEY)): string[] {
+  if (!raw) return [];
+  const parsed: unknown = JSON.parse(raw);
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return [];
+  const ids = (parsed as { seededLocationIds?: unknown }).seededLocationIds;
+  return Array.isArray(ids) ? [...new Set(ids.filter((id): id is string => typeof id === "string" && id.length > 0))] : [];
+}
+
+function writeSeats(next: OwnerSeat[], mark: string[] = []) {
+  let previous: string[] = [];
+  try { previous = readSeededLocations(); } catch { /* keep manual editing behavior for unreadable legacy data */ }
+  const seededLocationIds = [...new Set([...previous, ...mark])];
+  cloudStorage.setItem(OWNER_SEATS_KEY, JSON.stringify(seededLocationIds.length ? { seats: next, seededLocationIds } : next));
   window.dispatchEvent(new Event(EVENT));
+}
+
+/** Initialize one location once, only after both saved seats and barbers have loaded. */
+export function seedSeatsForLocation(
+  locationId: string,
+  barbers: readonly { id: string; number: number; locationId?: string }[],
+  loaded: boolean,
+): boolean {
+  if (!loaded || !locationId) return false;
+  const raw = cloudStorage.getItem(OWNER_SEATS_KEY);
+  let seeded: string[];
+  try {
+    seeded = readSeededLocations(raw);
+    if (raw) {
+      const parsed: unknown = JSON.parse(raw);
+      const valid = parsed === null || Array.isArray(parsed)
+        || (typeof parsed === "object" && parsed !== null && Array.isArray((parsed as { seats?: unknown }).seats));
+      if (!valid) return false;
+    }
+  } catch {
+    return false;
+  }
+  if (seeded.includes(locationId)) return false;
+  const cur = normalizeSeats(raw);
+  if (cur.some((s) => seatLocation(s) === locationId)) {
+    // Preserve a location the owner already set up before automatic seeding existed.
+    writeSeats(cur, [locationId]);
+    return false;
+  }
+  const seen = new Set<string>();
+  const local = [...barbers].sort((a, b) => a.number - b.number).filter((b) => {
+    if (!b.id || (b.locationId || HOME_LOCATION_ID) !== locationId || seen.has(b.id)) return false;
+    seen.add(b.id);
+    return true;
+  });
+  // A location without barbers can still initialize when its first barber is added later.
+  if (local.length === 0) return false;
+  const now = Date.now();
+  const ids = new Set(cur.map((s) => s.id));
+  const created: OwnerSeat[] = local.map((b, i) => {
+    const stable = "seat-seed-" + encodeURIComponent(locationId) + "-" + encodeURIComponent(b.id);
+    return {
+      id: ids.has(stable) ? newId() : stable,
+      number: i + 1,
+      locationId,
+      barberId: b.id,
+      hasCustomer: false,
+      createdAt: now,
+    };
+  });
+  writeSeats([...cur, ...created], [locationId]);
+  return true;
 }
 
 function newId() {
@@ -90,15 +156,16 @@ export function addSeat(locationId = HOME_LOCATION_ID): OwnerSeat {
   const cur = readSeats();
   const number = cur.filter((s) => seatLocation(s) === locationId).reduce((max, s) => Math.max(max, s.number), 0) + 1;
   const seat: OwnerSeat = { id: newId(), number, locationId, hasCustomer: false, createdAt: Date.now() };
-  writeSeats([...cur, seat]);
+  writeSeats([...cur, seat], [locationId]);
   return seat;
 }
 
 /** Removes one seat. Barbers are not affected. */
 export function deleteSeat(id: string) {
   const cur = readSeats();
-  if (!cur.some((s) => s.id === id)) return;
-  writeSeats(cur.filter((s) => s.id !== id));
+  const seat = cur.find((s) => s.id === id);
+  if (!seat) return;
+  writeSeats(cur.filter((s) => s.id !== id), [seatLocation(seat)]);
 }
 
 /** Marks a customer in the seat, or clears it. */
@@ -141,7 +208,7 @@ export function editSeat(id: string, edit: SeatEdit) {
       delete next.barberId;
     }
     return next;
-  }));
+  }), [seatLocation(cur.find((s) => s.id === id) ?? { locationId: HOME_LOCATION_ID })]);
 }
 
 export function useOwnerSeats() {

@@ -2,11 +2,12 @@
 import { LocationSwitcher } from "@/components/shell/location-switcher";
 import { AppLoader } from "@/components/common/app-loader";
 import { Check, Pencil, Plus, UserRound } from "lucide-react";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { useCloud } from "@/lib/cloud";
 import { PageBack } from "@/components/shell/page-back";
 import { HOME_LOCATION_ID, useShopLocations } from "@/lib/shop-locations";
-import { chairLocation, useShopChairs } from "@/lib/shop-chairs";
-import { addSeat, seatLocation, seatName, setSeatCustomer, useOwnerSeats, type OwnerSeat } from "@/lib/owner-seats";
+import { chairLocation, loadChairs, useShopChairs } from "@/lib/shop-chairs";
+import { addSeat, seedSeatsForLocation, seatLocation, seatName, setSeatCustomer, useOwnerSeats, type OwnerSeat } from "@/lib/owner-seats";
 import { OnlineBookings } from "@/components/transactions/online-booking-card";
 import { EditSeatSheet } from "./edit-seat-sheet";
 
@@ -19,7 +20,8 @@ const timeOf = (ms?: number) => (ms ? new Date(ms).toLocaleTimeString("en-US", {
 export function QueueBoard() {
   const shops = useShopLocations();
   const { seats, ready } = useOwnerSeats();
-  const { chairs } = useShopChairs({ all: true });
+  const { chairs, ready: chairsReady } = useShopChairs({ all: true });
+  const cloud = useCloud();
   const [editingId, setEditingId] = useState<string | null>(null);
   const closeEdit = useCallback(() => setEditingId(null), []);
   // Seats always works on one location. When Home is viewing all locations, use the primary location.
@@ -27,6 +29,17 @@ export function QueueBoard() {
   const shown = seats.filter((s) => seatLocation(s) === scope);
   const editing = editingId ? shown.find((s) => s.id === editingId) : undefined;
   const busy = shown.filter((s) => s.hasCustomer).length;
+
+  const seedReady = ready && chairsReady && shops.ready && cloud.ready && cloud.synced === true
+    && cloud.mode === "owner" && Boolean(cloud.shopId);
+  useEffect(() => {
+    if (!seedReady) return;
+    try {
+      seedSeatsForLocation(scope, loadChairs(), true);
+    } catch (e) {
+      console.error("Couldn’t create seats for existing barbers.", e);
+    }
+  }, [seedReady, scope, chairs, cloud.shopId]);
 
   if (!ready) return <AppLoader />;
 

@@ -33,6 +33,8 @@ type Mode = { kind: "owner" } | { kind: "barber"; token: string };
 
 interface Snap {
   ready: boolean;
+  /** True after the current shop data has been confirmed by the server (or the local fixture). */
+  synced?: boolean;
   loading: boolean;
   error: string | null;
   /** Why the last barber-link load failed. Null while opening or while a shop snapshot is on screen. */
@@ -245,7 +247,8 @@ async function load(quiet = false) {
       if (typeof d.rev === "number" && d.rev > 0) liveRev = d.rev;
       const next = nextPollEvery(pollEvery, true);
       if (next !== pollEvery) { pollEvery = next; poll(); }
-      if (!quiet) set({ loading: false, error: null, linkFailure: null });
+      if (!quiet) set({ synced: true, loading: false, error: null, linkFailure: null });
+      else if (!snap.synced) set({ synced: true });
       return;
     }
     if (typeof d.rev === "number" && d.rev > 0) liveRev = d.rev;
@@ -255,7 +258,7 @@ async function load(quiet = false) {
     if ((pending > 0 || epoch !== writeEpoch) && quiet) return;
     const data: Cached = { shopId: d.shopId, chairId: d.chairId ?? null, shop: d.shop, values: d.values ?? {}, bookings: d.bookings ?? [] };
     set({
-      ready: true, loading: false, error: null, linkFailure: null, mode: mode.kind,
+      ready: true, synced: true, loading: false, error: null, linkFailure: null, mode: mode.kind,
       barberToken: mode.kind === "barber" ? mode.token : null,
       ...data, bookings: keepInflight(withQueued(data.bookings)),
     });
@@ -334,7 +337,7 @@ export function startCloud() {
       values: fixture.values,
       bookings: (fixture.bookings as ChairRequest[]) ?? [],
     };
-    set({ ...EMPTY, ...data, bookings: withQueued(data.bookings), queued: queue?.ids() ?? [], ready: true, loading: false, error: null, mode: "owner" });
+    set({ ...EMPTY, ...data, bookings: withQueued(data.bookings), queued: queue?.ids() ?? [], ready: true, synced: true, loading: false, error: null, mode: "owner" });
     return;
   }
   started = true;
