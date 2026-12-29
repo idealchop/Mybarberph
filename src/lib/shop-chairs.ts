@@ -1,6 +1,6 @@
 "use client";
 import { rememberLeftLocation } from "@/lib/barber-locations";
-import { cloudStorage } from "@/lib/cloud";
+import { cloudStorage, flushCloudKey } from "@/lib/cloud";
 
 import { useEffect, useState } from "react";
 import { HOME_LOCATION_ID, useShopLocations } from "@/lib/shop-locations";
@@ -45,6 +45,27 @@ export interface ShopChair {
   sharePct?: number | null;
   /** True when the owner picked the split (tells a chosen 50% from the old default). */
   shareSet?: boolean;
+  /** When this barber was added (unix ms). Missing on barbers added before this was recorded. */
+  createdAt?: number;
+}
+
+/** How long a newly added barber shows the "New" badge. */
+export const NEW_BARBER_MS = 24 * 60 * 60 * 1000;
+
+/** True for a barber added in the last 24 hours. Barbers without a recorded createdAt are never "New". */
+export function isNewBarber(chair: Pick<ShopChair, "createdAt">, now = Date.now()): boolean {
+  const at = chair.createdAt;
+  if (typeof at !== "number" || !Number.isFinite(at) || at <= 0) return false;
+  const age = now - at;
+  return age >= -5 * 60_000 && age < NEW_BARBER_MS;
+}
+
+/** A chair id that doesn't collide when two barbers are added in the same millisecond. */
+export function newChairId(existing: readonly Pick<ShopChair, "id">[] = readChairs(), now = Date.now()): string {
+  const taken = new Set(existing.map((c) => c.id));
+  let id = `c-${now.toString(36)}`;
+  for (let n = 2; taken.has(id); n++) id = `c-${now.toString(36)}-${n}`;
+  return id;
 }
 
 /** Barbers are named on their chair; there is no separate barber list. */
@@ -183,8 +204,11 @@ export function saveChair(chair: ShopChair): string {
     : (prev?.priorLocationIds ?? chair.priorLocationIds);
   const taken = cur.find((c) => c.id !== chair.id && chairLocation(c) === locationId && chairBarberName(c).toLowerCase() === name.toLowerCase());
   if (taken) return `${name} is already on ${taken.label}.`;
-  const linkToken = chair.linkToken || prev?.linkToken || newLinkToken();
+  // A barber who already has a link keeps it. A new barber gets one now, so their share link exists on the server
+  // as soon as the barber is saved (sharing right after adding never hands out a link the server doesn't know).
+  const linkToken = prev ? (prev.linkToken || chair.linkToken || newLinkToken()) : (chair.linkToken || newLinkToken());
   const linkReviewAt = linkToken === prev?.linkToken && prev?.linkReviewAt ? prev.linkReviewAt : reviewFrom(Date.now());
+  const createdAt = prev ? (prev.createdAt ?? chair.createdAt) : (chair.createdAt ?? Date.now());
   const saved: ShopChair = {
     ...chair,
     barberName: name,
@@ -198,11 +222,12 @@ export function saveChair(chair: ShopChair): string {
     linkReviewAt,
     locationId,
     priorLocationIds,
+    ...(typeof createdAt === "number" && Number.isFinite(createdAt) ? { createdAt } : {}),
   };
   const exists = Boolean(prev);
   const next = exists
     ? cur.map((c) => c.id === chair.id
-      ? { ...c, label: saved.label, barberId: saved.barberId, barberName: saved.barberName, photoUrl: saved.photoUrl, phone: saved.phone, email: saved.email, active: saved.active, linkToken: saved.linkToken, linkReviewAt: saved.linkReviewAt, locationId: saved.locationId, priorLocationIds: saved.priorLocationIds, sharePct: saved.sharePct, shareSet: saved.shareSet, number: saved.locationId !== c.locationId && saved.locationId ? nextChairNumber(saved.locationId) : saved.number }
+      ? { ...c, ...(saved.createdAt ? { createdAt: saved.createdAt } : {}), label: saved.label, barberId: saved.barberId, barberName: saved.barberName, photoUrl: saved.photoUrl, phone: saved.phone, email: saved.email, active: saved.active, linkToken: saved.linkToken, linkReviewAt: saved.linkReviewAt, locationId: saved.locationId, priorLocationIds: saved.priorLocationIds, sharePct: saved.sharePct, shareSet: saved.shareSet, number: saved.locationId !== c.locationId && saved.locationId ? nextChairNumber(saved.locationId) : saved.number }
       : c)
     : [...cur, saved];
   try {
@@ -298,5 +323,32 @@ export function setBarberPhoto(id: string, photoUrl: string): string {
     return "";
   } catch {
     return "Couldn’t save the photo. Try a smaller one.";
+  }
+}
+
+/**
+ * Saves a barber and waits until the server has it. Returns "" when saved, otherwise the message to show.
+ * On a server failure the barber stays on this phone (kept and retried), and saving again updates the same barber.
+ */
+export async function saveChairAndSync(chair: ShopChair): Promise<string> {
+  const error = saveChair(chair);
+  if (error) return error;
+  try {
+    await flushCloudKey(KEY);
+    return "";
+  } catch {
+    return "Couldn’t save to the server. Check your connection and tap Save again.";
+  }
+}
+
+/** Makes sure this barber has a link and that the server has it. Returns the link path, or "" when it couldn't be saved. */
+export async function ensureChairLinkSaved(id: string): Promise<{ path: string; saved: boolean }> {
+  const path = ensureChairLink(id);
+  if (!path) return { path: "", saved: false };
+  try {
+    await flushCloudKey(KEY);
+    return { path, saved: true };
+  } catch {
+    return { path, saved: false };
   }
 }

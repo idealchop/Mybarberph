@@ -13,7 +13,7 @@ import { fileToDataUrl } from "@/lib/image-data-url";
 import { BarberPortrait } from "@/features/settings/seat-list";
 import { useChairRequests } from "@/lib/chair-bookings";
 import {
-  chairBarberName, ensureChairLink, nextChairNumber, removeChair, saveChair, useShopChairs,
+  chairBarberName, ensureChairLink, ensureChairLinkSaved, isNewBarber, newChairId, nextChairNumber, removeChair, saveChairAndSync, useShopChairs,
   type ShopChair,
 } from "@/lib/shop-chairs";
 import {
@@ -21,6 +21,7 @@ import {
   type ShopHaircut, type ShopTreatment,
 } from "@/lib/shop-services";
 import { barberLinkUrl, writeBarberLinkUrl } from "@/lib/barber-link-copy";
+import { rememberAddedBarber } from "@/lib/barber-added-note";
 import { BarberLinkCopySheet } from "./barber-link-copy-sheet";
 import { HOME_LOCATION_ID, useShopLocations } from "@/lib/shop-locations";
 import { shareLabel, sharePct } from "@/lib/income-split";
@@ -67,12 +68,18 @@ export function ServicesScreen({ locationId: forLoc, embedded }: { locationId?: 
         onBack={() => setEditing(null)}
         place={place}
         onSave={(next) => {
-          const error = saveChair(next);
-          if (!error) {
-            setNote("Saved.");
-            setEditing(null);
-          }
-          return error;
+          const freshAdd = editing.fresh;
+          return saveChairAndSync(next).then((error) => {
+            if (!error) {
+              const who = next.barberName?.trim() || "Barber";
+              if (freshAdd) {
+                setNote(`Added ${who}.`);
+                rememberAddedBarber(who);
+              } else setNote("Saved.");
+              setEditing(null);
+            }
+            return error;
+          });
         }}
         onRemove={() => {
           if (holders[editing.chair.label] || editing.chair.occupiedAt) {
@@ -129,7 +136,7 @@ export function ServicesScreen({ locationId: forLoc, embedded }: { locationId?: 
   return (
     <div className={embedded ? "w-full" : "mx-auto w-full max-w-[402px] px-4 pb-8 pt-4 lg:max-w-[720px] lg:px-[30px] lg:pt-6"}>
       {embedded ? <h2 className="px-1 text-[18px] font-extrabold tracking-[-0.02em]">My Barbers</h2> : <Topbar className="px-1" leading={<PageBack fallback="/settings" />} title="Services" subtitle={shops.enabled ? "Services apply to every location. Tap one to set a price per location." : "Your haircut and the other services you sell."} />}
-      {note ? <p className="mt-3 rounded-[18px] bg-grey-100 px-4 py-3 text-[13.5px] font-semibold">{note}</p> : null}
+      {note ? <p className="mt-3 rounded-[18px] bg-grey-100 px-4 py-3 text-[13.5px] font-semibold" role="status">{note}</p> : null}
 
       {!forLoc ? null : <section className={embedded ? "mt-2" : "mt-5"}>
         <div className="flex items-end justify-between gap-3 px-1">
@@ -140,7 +147,7 @@ export function ServicesScreen({ locationId: forLoc, embedded }: { locationId?: 
           <Button data-auth="action" size="sm" leadingIcon={<Plus size={15} strokeWidth={2.2} />} onClick={() => {
             const locationId = forLoc ?? shops.scopeId ?? HOME_LOCATION_ID;
             const number = nextChairNumber(locationId);
-            setEditing({ kind: "chair", fresh: true, chair: { id: `c-${Date.now().toString(36)}`, number, label: `Barber ${number}`, barberId: "", barberName: "", vacantAt: Date.now(), locationId } });
+            setEditing({ kind: "chair", fresh: true, chair: { id: newChairId(), number, label: `Barber ${number}`, barberId: "", barberName: "", vacantAt: Date.now(), locationId } });
           }}>Add barber</Button>
         </div>
         <LinkReviewList chairIds={chairs.map((c) => c.id)} className="mt-2" />
@@ -156,7 +163,7 @@ export function ServicesScreen({ locationId: forLoc, embedded }: { locationId?: 
                   <button type="button" style={{ opacity: off ? 0.55 : 1 }} onClick={() => setEditing({ kind: "profile", chairId: chair.id })} className="flex w-full min-w-0 items-center gap-3 pr-11 text-left" aria-label={`Open ${chairBarberName(chair)}’s profile`}>
                     <BarberPortrait chair={chair} size={44} />
                     <span className="min-w-0">
-                      <b className="block truncate text-[16px]">{chairBarberName(chair)}</b>
+                      <b className="flex min-w-0 items-center gap-1.5 text-[16px]"><span className="truncate">{chairBarberName(chair)}</span>{isNewBarber(chair) ? <NewBadge /> : null}</b>
                       <small className="block truncate text-[13px] font-medium text-muted">{off ? "Inactive" : holder ? `In service · ${holder}` : "Available"}{place ? ` · ${place}` : ""} · {shareLabel(sharePct(chair))}</small>
                     </span>
                   </button>
@@ -243,17 +250,19 @@ const SOURCE = { shared: "Shared", changed: "Changed here", local: "This shop on
 /** Outlined pill: copies that barber's existing link (URL only) and confirms in the app. */
 export function ShareBarberLink({ id, name, compact = false }: { id: string; name: string; compact?: boolean }) {
   const [pending, setPending] = useState(false);
-  const [sheet, setSheet] = useState<{ url: string; copied: boolean } | null>(null);
+  const [sheet, setSheet] = useState<{ url: string; copied: boolean; saved: boolean | null } | null>(null);
   const share = () => {
+    // Make sure the link exists and is saved on the server before the barber can open it.
+    const saving = ensureChairLinkSaved(id);
     const path = ensureChairLink(id);
     if (!path) return;
     const url = barberLinkUrl(window.location.origin, path);
     // writeText is started in this tap, before any await, so iOS still counts it as a user gesture.
     const result = writeBarberLinkUrl(url);
     setPending(true);
-    void result.then((ok) => {
+    void Promise.all([result, saving]).then(([ok, link]) => {
       setPending(false);
-      setSheet({ url, copied: ok });
+      setSheet({ url: link.path ? barberLinkUrl(window.location.origin, link.path) : url, copied: ok, saved: link.saved });
     });
   };
   return (
@@ -267,8 +276,12 @@ export function ShareBarberLink({ id, name, compact = false }: { id: string; nam
           name={name}
           url={sheet.url}
           copied={sheet.copied}
+          saved={sheet.saved}
+          onRetrySave={() => {
+            void ensureChairLinkSaved(id).then((link) => setSheet((cur) => (cur ? { ...cur, saved: link.saved } : cur)));
+          }}
           onClose={() => setSheet(null)}
-          onCopied={(ok) => setSheet({ url: sheet.url, copied: ok })}
+          onCopied={(ok) => setSheet((cur) => (cur ? { ...cur, copied: ok } : cur))}
         />
       ) : null}
     </>
@@ -314,7 +327,7 @@ export function ChairEditor({
   /** With a customer now: the location can't be switched until the cut is done. */
   inService?: boolean;
   onBack: () => void;
-  onSave: (next: ShopChair) => string;
+  onSave: (next: ShopChair) => string | Promise<string>;
   onRemove: () => string;
 }) {
   const [name, setName] = useState(chair.barberName?.trim() || (fresh ? "" : chairBarberName(chair) === "No barber" ? "" : chairBarberName(chair)));
@@ -329,6 +342,7 @@ export function ChairEditor({
   const [share, setShare] = useState(sharePct(chair) == null ? "none" : String(sharePct(chair)));
   const sharePctNum = share === "none" ? null : Math.min(100, Number(share) || 0);
   const [saving, setSaving] = useState(false);
+  const savingLock = useRef(false);
 
   async function pickPhoto(file: File | undefined) {
     if (!file) return;
@@ -405,16 +419,28 @@ export function ChairEditor({
         const error = onRemove();
         if (error) setError(error);
       }}>Remove barber</Button>}
+      {saving ? (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/30 px-6" role="status" aria-live="polite" aria-label={fresh ? "Saving barber" : "Saving changes"}>
+          <div className="flex items-center gap-3 rounded-[20px] bg-surface px-5 py-4 shadow-card">
+            <Loader2 size={20} className="animate-spin" aria-hidden />
+            <b className="text-[15px]">{fresh ? "Saving barber…" : "Saving changes…"}</b>
+          </div>
+        </div>
+      ) : null}
       <div className="sticky bottom-0 z-10 -mx-4 mt-4 bg-gradient-to-t from-canvas via-canvas to-canvas/0 px-4 pb-4 pt-5">
       {error ? <p className="mb-2 text-[13.5px] font-semibold" role="alert">{error}</p> : null}
       <Button data-auth="action" fullWidth loading={saving} disabled={up === "uploading" || saving} onClick={() => {
         if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { setError("Check the email address."); return; }
         const pct = Number(share);
         if (share !== "none" && (!share || !(pct >= 0 && pct <= 100))) { setError("Set the barber’s share from 0 to 100%, or pick None."); return; }
+        if (savingLock.current) return;
+        savingLock.current = true;
         setSaving(true);
-        const error = onSave({ ...chair, barberName: name.trim(), photoUrl: photo || undefined, phone: phone.trim() || undefined, email: email || undefined, sharePct: share === "none" ? null : Math.round(pct), shareSet: share !== "none", locationId: loc });
-        setSaving(false);
-        if (error) setError(error);
+        setError("");
+        void Promise.resolve(onSave({ ...chair, barberName: name.trim(), photoUrl: photo || undefined, phone: phone.trim() || undefined, email: email || undefined, sharePct: share === "none" ? null : Math.round(pct), shareSet: share !== "none", locationId: loc }))
+          .then((error) => { if (error) setError(error); })
+          .catch(() => setError("Couldn’t save. Check your connection and tap Save again."))
+          .finally(() => { savingLock.current = false; setSaving(false); });
       }}>Save</Button>
       </div>
     </FullScreen>
@@ -484,4 +510,9 @@ function TreatmentEditor({
       {fresh ? null : <Button data-auth="action" className="mt-2" fullWidth variant="secondary" onClick={onRemove}>Remove service</Button>}
     </FullScreen>
   );
+}
+
+/** Small emerald pill beside a barber added in the last 24 hours. */
+export function NewBadge() {
+  return <span className="inline-flex h-[18px] flex-none items-center rounded-pill bg-emerald-50 px-1.5 text-[10.5px] font-extrabold uppercase tracking-[0.04em] text-emerald-700 ring-1 ring-emerald-200">New</span>;
 }

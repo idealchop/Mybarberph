@@ -1,3 +1,4 @@
+import { cleanBarberToken } from "@/lib/barber-link-copy";
 import { rememberLeftLocation, visitOnLink } from "@/lib/barber-locations";
 import { sharePct } from "@/lib/income-split";
 import { deleteSummary, editChanges } from "@/lib/edit-log";
@@ -686,7 +687,9 @@ export async function updateBarberSelf(shopId: string, chairId: string, patch: B
 }
 
 export async function chairLink(token: string) {
-  if (!/^[a-z0-9]{8,40}$/.test(token)) return null;
+  // Drop punctuation, spaces or words a messaging app glued onto the end of the link.
+  token = cleanBarberToken(token);
+  if (!/^[a-z0-9_-]{8,40}$/.test(token)) return null;
   const s = await db().collection("chairLinks").doc(token).get();
   // No expiry: a link works until the owner resets it, deactivates the barber or removes the chair
   // (each of those deletes this doc). A legacy expiresAt field is ignored, so no existing link breaks.

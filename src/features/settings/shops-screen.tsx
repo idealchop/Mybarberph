@@ -1,12 +1,14 @@
 "use client";
-import { chairBarberName } from "@/lib/shop-chairs";
+import { chairBarberName, isNewBarber } from "@/lib/shop-chairs";
+import { NewBadge } from "@/features/settings/services-screen";
+import { takeAddedBarber } from "@/lib/barber-added-note";
 import { BarberPortrait } from "@/features/settings/seat-list";
 import { ShareBarberLink } from "@/features/settings/services-screen";
 import { AppLoader } from "@/components/common/app-loader";
 import Link from "next/link";
 import { QrCode } from "@/components/common/qr-code";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { PageBack } from "@/components/shell/page-back";
 import { Input } from "@river-apps/ui";
 import { Button } from "@/components/common/button";
@@ -42,6 +44,11 @@ export function ShopsScreen() {
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const [adding, setAdding] = useState(false);
+  useEffect(() => {
+    const added = takeAddedBarber();
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time confirmation carried over from Edit shop
+    if (added) setNote(`Added ${added}.`);
+  }, []);
 
   async function onAdd() {
     setError("");
@@ -81,7 +88,7 @@ export function ShopsScreen() {
         </div>
         <p className="mt-0.5 pl-11 text-[14px] font-semibold text-muted">{enabled ? "Each shop has its own QR. Tap Edit shop for its details, pin and barbers." : "Turn this on when you run more than one shop."}</p>
       </header>
-      {note ? <p className="mt-3 rounded-card bg-grey-100 px-4 py-3 text-[13.5px] font-semibold">{note}</p> : null}
+      {note ? <p className="mt-3 rounded-card bg-grey-100 px-4 py-3 text-[13.5px] font-semibold" role="status">{note}</p> : null}
       {error ? <p className="mt-3 text-[13.5px] font-semibold">{error}</p> : null}
 
       {!ready ? null : enabled ? (
@@ -192,6 +199,7 @@ function BranchBarbers({ locationId }: { locationId: string }) {
           <button type="button" onClick={() => setOpen(c.id)} className="flex min-w-0 flex-1 items-center gap-2.5 text-left" aria-label={`Open ${chairBarberName(c)}’s profile`}>
             <BarberPortrait chair={c} size={28} />
             <b className="min-w-0 flex-1 truncate text-[13.5px] underline decoration-grey-300 underline-offset-[3px]">{chairBarberName(c)}</b>
+            {isNewBarber(c) ? <NewBadge /> : null}
           </button>
           <ShareBarberLink compact id={c.id} name={chairBarberName(c)} />
         </li>

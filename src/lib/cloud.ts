@@ -256,7 +256,7 @@ async function load(quiet = false) {
     if (next !== pollEvery) { pollEvery = next; poll(); }
     // Don't clobber unsaved local edits, or anything written while this request was in flight.
     if ((pending > 0 || epoch !== writeEpoch) && quiet) return;
-    const data: Cached = { shopId: d.shopId, chairId: d.chairId ?? null, shop: d.shop, values: d.values ?? {}, bookings: d.bookings ?? [] };
+    const data: Cached = { shopId: d.shopId, chairId: d.chairId ?? null, shop: d.shop, values: keepUnsaved(d.values ?? {}), bookings: d.bookings ?? [] };
     set({
       ready: true, synced: true, loading: false, error: null, linkFailure: null, mode: mode.kind,
       barberToken: mode.kind === "barber" ? mode.token : null,
@@ -326,6 +326,7 @@ export function startCloud() {
   const fixture = readLocalOwnerFixture();
   if (fixture) {
     started = true;
+    fixtureMode = true;
     applyLocalFixtureUser(fixture.shopId);
     mode = { kind: "owner" };
     uid = fixture.shopId;
@@ -349,7 +350,7 @@ export function startCloud() {
     if (!s.ready || s.signingIn) return;
     const next = s.user?.uid ?? null;
     if (next === uid && snap.ready) return;
-    if (next !== uid) { liveRev = 0; pollEvery = POLL_FAST_MS; }
+    if (next !== uid) { liveRev = 0; pollEvery = POLL_FAST_MS; dirty.clear(); }
     uid = next;
     setSwrScope(next);
     if (!next) { mode = null; window.clearInterval(pollTimer); dropCaches(); set({ ...EMPTY, ready: true }); return; }
@@ -362,13 +363,18 @@ export function startCloud() {
       // v1.0.51: a recent copy sends its revision, so an unchanged shop answers "unchanged" (1 read, not 300+).
       liveRev = savedRev(cached);
       set({ ...EMPTY, ...snapOf(cached), queued: queue?.ids() ?? [], ready: true, loading: false, mode: "owner" });
+      restoreUnsaved();
+      wireFlush();
+      flushAllDirty();
       void syncOfflineQueue();
       void load(true).then(poll);
       return;
     }
     // New owner (e.g. just signed in): drop the guest snapshot so nothing empty flashes before their data loads.
     set({ ...EMPTY, ready: false, loading: true });
-    void load().then(poll);
+    restoreUnsaved();
+    wireFlush();
+    void load().then(() => { flushAllDirty(); poll(); });
   };
   // v1.0.51: the saved copy lives in IndexedDB; wait for it to load (a few ms; 1.5 s cap, then localStorage) before the
   // first read, so a relaunch still paints the last screen instead of a loader.
@@ -430,6 +436,118 @@ async function track<T>(p: Promise<T>) {
   try { return await p; } catch (e) { set({ error: (e as Error).message }); throw e; } finally { pending--; }
 }
 
+
+/* ---- Reliable state saves (barber add / share link) ----
+ * Every local state write is "dirty" until the server confirms it. While dirty, a poll or reload
+ * keeps this phone's copy of that key (so a new barber or a new link token is never wiped by an
+ * older server copy), the value is kept on this device so a closed tab can resend it, and a failed
+ * save is retried. `flushCloudKey` lets a screen wait for the server before saying "Saved". */
+const dirty = new Set<string>();
+const sending = new Map<string, Promise<void>>();
+let fixtureMode = false;
+let retryTimer: number | undefined;
+let flushWired = false;
+const unsavedKey = () => (uid && mode?.kind === "owner" ? `bp.unsaved.${uid}` : null);
+
+function rememberUnsaved() {
+  const k = unsavedKey();
+  if (!k) return;
+  try {
+    const out: Record<string, string> = {};
+    for (const key of dirty) if (typeof snap.values[key] === "string") out[key] = snap.values[key] as string;
+    if (Object.keys(out).length) window.localStorage.setItem(k, JSON.stringify(out));
+    else window.localStorage.removeItem(k);
+  } catch { /* blocked storage: the in-memory copy still protects this session */ }
+}
+
+/** Puts back state this device wrote but never got confirmed (tab closed or offline before the save landed). */
+function restoreUnsaved() {
+  const k = unsavedKey();
+  if (!k) return;
+  try {
+    const raw = window.localStorage.getItem(k);
+    if (!raw) return;
+    const saved = JSON.parse(raw) as Record<string, unknown>;
+    const values = { ...snap.values };
+    let any = false;
+    for (const [key, value] of Object.entries(saved)) {
+      if (typeof value !== "string") continue;
+      values[key] = value;
+      dirty.add(key);
+      any = true;
+    }
+    if (any) { writeEpoch++; set({ values }); }
+  } catch { /* ignore a broken copy */ }
+}
+
+/** Server values, with this phone's not-yet-confirmed keys kept on top. */
+function keepUnsaved(values: Record<string, string>) {
+  if (!dirty.size) return values;
+  const out = { ...values };
+  for (const key of dirty) if (typeof snap.values[key] === "string") out[key] = snap.values[key] as string;
+  return out;
+}
+
+function scheduleRetry() {
+  if (retryTimer !== undefined || typeof window === "undefined") return;
+  retryTimer = window.setTimeout(() => {
+    retryTimer = undefined;
+    if (offline()) { scheduleRetry(); return; }
+    for (const key of dirty) if (!timers.has(key)) void sendState(key).catch(() => undefined);
+  }, 5_000);
+}
+
+/** Sends the latest value of one key. One request per key at a time; a newer value is sent right after. */
+function sendState(key: string): Promise<void> {
+  if (fixtureMode || !mode) return Promise.resolve();
+  const running = sending.get(key);
+  if (running) return running.then(() => (dirty.has(key) && !timers.has(key) ? sendState(key) : undefined));
+  if (!dirty.has(key)) return Promise.resolve();
+  const value = snap.values[key];
+  if (typeof value !== "string") { dirty.delete(key); rememberUnsaved(); return Promise.resolve(); }
+  const run = track(api(`${base()}/state/${encodeURIComponent(key)}`, { method: "PUT", body: JSON.stringify({ value }) }))
+    .then(() => {
+      if (snap.values[key] === value && !timers.has(key)) { dirty.delete(key); rememberUnsaved(); }
+    }, (e: unknown) => {
+      scheduleRetry();
+      throw e;
+    })
+    .finally(() => { sending.delete(key); });
+  sending.set(key, run);
+  return run.then(() => (dirty.has(key) && !timers.has(key) && !sending.has(key) ? sendState(key) : undefined));
+}
+
+/**
+ * Saves one state key to the server now and resolves only when the server has confirmed it.
+ * Rejects when the save fails (offline, refused), so the screen can say so and let the owner retry.
+ */
+export async function flushCloudKey(key: string): Promise<void> {
+  if (fixtureMode || !mode) return;
+  const t = timers.get(key);
+  if (t !== undefined) { window.clearTimeout(t); timers.delete(key); pending--; }
+  if (!dirty.has(key) && !sending.has(key)) return;
+  await sendState(key);
+  if (dirty.has(key)) await sendState(key);
+  if (dirty.has(key)) throw new Error("Not saved yet");
+}
+
+function flushAllDirty() {
+  for (const key of [...dirty]) {
+    const t = timers.get(key);
+    if (t !== undefined) { window.clearTimeout(t); timers.delete(key); pending--; }
+    void sendState(key).catch(() => undefined);
+  }
+}
+
+function wireFlush() {
+  if (flushWired || typeof window === "undefined") return;
+  flushWired = true;
+  // Leaving or hiding the page: send waiting saves now instead of losing them inside the 400 ms debounce.
+  window.addEventListener("pagehide", flushAllDirty);
+  window.addEventListener("online", flushAllDirty);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushAllDirty(); });
+}
+
 const timers = new Map<string, number>();
 
 /** localStorage-shaped access to the shop's saved state. */
@@ -441,6 +559,7 @@ export const cloudStorage = {
     if (!mode) return;
     writeEpoch++;
     set({ values: { ...snap.values, [key]: value } });
+    if (!fixtureMode) { dirty.add(key); rememberUnsaved(); }
     // One pending count per key: a re-edit inside the debounce window must not leak a count,
     // or polling stops forever and new online bookings never show up until a reload.
     const prev = timers.get(key);
@@ -449,7 +568,7 @@ export const cloudStorage = {
     timers.set(key, window.setTimeout(() => {
       timers.delete(key);
       pending--;
-      void track(api(`${base()}/state/${encodeURIComponent(key)}`, { method: "PUT", body: JSON.stringify({ value: snap.values[key] }) })).then(() => {
+      void sendState(key).then(() => {
         if (key === "barbers.shop-profile" || key === "barbers.shop-menu") void load(true);
       }).catch(() => undefined);
     }, 400));
