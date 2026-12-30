@@ -264,6 +264,12 @@ export async function putState(shopId: string, key: string, raw: string, actor: 
   }
   if (docId === "chairs") {
     const chairs = (Array.isArray(parsed) ? parsed : []) as Record<string, unknown>[];
+    // One barber per name across the shop's branches. Legacy shops that already have duplicate names can still
+    // edit, move or remove barbers; only a save that adds a new duplicate name is refused (409).
+    const { addsDuplicateBarberName, DUPLICATE_BARBER_MESSAGE } = await import("@/lib/barber-name");
+    if (addsDuplicateBarberName(prevRaw, parsed)) {
+      throw Object.assign(new Error(DUPLICATE_BARBER_MESSAGE), { status: 409 });
+    }
     const existing = await db().collection("chairLinks").where("shopId", "==", shopId).get();
     const keep = new Set<string>();
     for (const c of chairs) {

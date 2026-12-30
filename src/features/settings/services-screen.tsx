@@ -13,7 +13,7 @@ import { fileToDataUrl } from "@/lib/image-data-url";
 import { BarberPortrait } from "@/features/settings/seat-list";
 import { useChairRequests } from "@/lib/chair-bookings";
 import {
-  chairBarberName, ensureChairLink, ensureChairLinkSaved, isNewBarber, newChairId, nextChairNumber, removeChair, saveChairAndSync, useShopChairs,
+  assignBarberToLocation, chairBarberName, ensureChairLink, ensureChairLinkSaved, findDuplicateBarber, isNewBarber, newChairId, nextChairNumber, normalizeBarberName, reactivateBarber, removeChair, saveChairAndSync, useShopChairs,
   type ShopChair,
 } from "@/lib/shop-chairs";
 import {
@@ -67,6 +67,7 @@ export function ServicesScreen({ locationId: forLoc, embedded }: { locationId?: 
         fresh={editing.fresh}
         onBack={() => setEditing(null)}
         place={place}
+        onAssigned={(message) => { setNote(message); setEditing(null); }}
         onSave={(next) => {
           const freshAdd = editing.fresh;
           return saveChairAndSync(next).then((error) => {
@@ -319,7 +320,7 @@ function IconPick({ icons, value, onChange }: { icons: typeof HAIRCUT_ICONS; val
 }
 
 export function ChairEditor({
-  chair, fresh, onBack, onSave, onRemove, inService,
+  chair: initialChair, fresh: initialFresh, onBack, onSave, onRemove, onAssigned, inService,
 }: {
   chair: ShopChair;
   fresh: boolean;
@@ -329,7 +330,13 @@ export function ChairEditor({
   onBack: () => void;
   onSave: (next: ShopChair) => string | Promise<string>;
   onRemove: () => string;
+  /** "Assign instead" / "Reactivate barber" finished: show the message and close the sheet. */
+  onAssigned?: (message: string) => void;
 }) {
+  // "Open existing barber" turns this Add sheet into the existing barber's Edit sheet.
+  const [opened, setOpened] = useState<ShopChair | null>(null);
+  const chair = opened ?? initialChair;
+  const fresh = initialFresh && !opened;
   const [name, setName] = useState(chair.barberName?.trim() || (fresh ? "" : chairBarberName(chair) === "No barber" ? "" : chairBarberName(chair)));
   const [photo, setPhoto] = useState(chair.photoUrl ?? "");
   const [phone, setPhone] = useState(chair.phone ?? "");
@@ -343,6 +350,52 @@ export function ChairEditor({
   const sharePctNum = share === "none" ? null : Math.min(100, Number(share) || 0);
   const [saving, setSaving] = useState(false);
   const savingLock = useRef(false);
+  // Duplicate names are checked across every branch of the shop, not just the branch on screen.
+  const { chairs: allChairs } = useShopChairs({ all: true });
+  const [assigning, setAssigning] = useState<"" | "assign" | "reactivate">("");
+  const branchLabel = (id?: string) => shops.branches.find((b) => b.id === (id || HOME_LOCATION_ID))?.name || "this shop";
+  const duplicate = name.trim() ? findDuplicateBarber(allChairs, name, fresh ? undefined : chair.id, loc) : null;
+  const keptName = !fresh && [chair.barberName, chair.label].some((v) => normalizeBarberName(v ?? "") === normalizeBarberName(name));
+  /** Adding: this name already belongs to a barber, so a second record can't be created. */
+  const addDuplicate = fresh ? duplicate : null;
+  /** Editing: renaming onto another barber's name (a legacy barber keeping its own shared name is still allowed). */
+  const renameDuplicate = !fresh && duplicate && !keptName ? duplicate : null;
+  const addDuplicateHere = Boolean(addDuplicate && (addDuplicate.locationId || HOME_LOCATION_ID) === loc);
+  const existingName = addDuplicate ? chairBarberName(addDuplicate) : "";
+  const targetBranch = branchLabel(loc);
+
+  async function runAssign(kind: "assign" | "reactivate") {
+    if (!addDuplicate || savingLock.current) return;
+    savingLock.current = true;
+    setAssigning(kind);
+    setSaving(true);
+    setError("");
+    try {
+      const error = kind === "assign" ? await assignBarberToLocation(addDuplicate.id, loc) : await reactivateBarber(addDuplicate.id);
+      if (error) { setError(error); return; }
+      const message = kind === "assign" ? "Assigned " + existingName + " to " + targetBranch + "." : "Reactivated " + existingName + ".";
+      if (onAssigned) onAssigned(message); else onBack();
+    } catch {
+      setError("Couldn’t save. Check your connection and try again.");
+    } finally {
+      savingLock.current = false;
+      setSaving(false);
+      setAssigning("");
+    }
+  }
+
+  function openExisting() {
+    if (!addDuplicate) return;
+    const existing = addDuplicate;
+    setOpened(existing);
+    setName(existing.barberName?.trim() || (chairBarberName(existing) === "No barber" ? "" : chairBarberName(existing)));
+    setPhoto(existing.photoUrl ?? "");
+    setPhone(existing.phone ?? "");
+    setEmail(existing.email ?? "");
+    setLoc(existing.locationId || HOME_LOCATION_ID);
+    setShare(sharePct(existing) == null ? "none" : String(sharePct(existing)));
+    setError("");
+  }
 
   async function pickPhoto(file: File | undefined) {
     if (!file) return;
@@ -383,6 +436,33 @@ export function ChairEditor({
         </div>
         <div className="mt-4 grid gap-3 border-t border-grey-200 pt-4">
           <Input label="Name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Barber’s name" />
+          {addDuplicate ? (
+            <div role="status" aria-live="polite" data-testid="duplicate-barber-card" className="rounded-[16px] border border-grey-200 bg-grey-100 px-4 py-3.5">
+              <p className="text-[14px] font-bold leading-snug text-ink">
+                {addDuplicateHere
+                  ? existingName + " is already in " + targetBranch + "."
+                  : existingName + " is already a barber at " + branchLabel(addDuplicate.locationId) + ". Assign them to " + targetBranch + " instead?"}
+              </p>
+              <p className="mt-1 text-[12.5px] font-semibold text-muted">
+                {addDuplicateHere
+                  ? "Each barber is added once. Open their profile to change their details."
+                  : "Each barber is added once. Assigning keeps their same link, photo, split and sales history."}
+              </p>
+              {addDuplicateHere ? (
+                <div className="mt-3 grid gap-2">
+                  <Button data-auth="action" fullWidth variant="secondary" disabled={saving} onClick={openExisting}>Open existing barber</Button>
+                  {addDuplicate.active === false ? (
+                    <Button data-auth="action" fullWidth loading={assigning === "reactivate"} disabled={saving} onClick={() => void runAssign("reactivate")}>Reactivate barber</Button>
+                  ) : null}
+                </div>
+              ) : (
+                <Button data-auth="action" className="mt-3" fullWidth loading={assigning === "assign"} disabled={saving} onClick={() => void runAssign("assign")}>Assign to {targetBranch}</Button>
+              )}
+            </div>
+          ) : null}
+          {renameDuplicate ? (
+            <p role="alert" data-testid="duplicate-barber-rename" className="px-1 text-[13px] font-semibold text-ink">{name.trim()} already exists at {branchLabel(renameDuplicate.locationId)}.</p>
+          ) : null}
           <Input label="Mobile number (optional)" inputMode="tel" placeholder="09XX XXX XXXX" value={phone} onChange={(e) => setPhone(e.target.value.replace(/[^\d+ ]/g, "").slice(0, 16))} />
           <Input label="Email (optional)" type="email" inputMode="email" placeholder="name@example.com" value={email} onChange={(e) => setEmail(e.target.value.trim().slice(0, 120))} />
           <p className="px-1 text-[12px] font-semibold text-muted">Used for booking alerts when SMS or email is turned on.</p>
@@ -420,16 +500,17 @@ export function ChairEditor({
         if (error) setError(error);
       }}>Remove barber</Button>}
       {saving ? (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/30 px-6" role="status" aria-live="polite" aria-label={fresh ? "Saving barber" : "Saving changes"}>
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/30 px-6" role="status" aria-live="polite" aria-label={assigning === "assign" ? "Assigning barber" : fresh ? "Saving barber" : "Saving changes"}>
           <div className="flex items-center gap-3 rounded-[20px] bg-surface px-5 py-4 shadow-card">
             <Loader2 size={20} className="animate-spin" aria-hidden />
-            <b className="text-[15px]">{fresh ? "Saving barber…" : "Saving changes…"}</b>
+            <b className="text-[15px]">{assigning === "assign" ? "Assigning barber…" : fresh ? "Saving barber…" : "Saving changes…"}</b>
           </div>
         </div>
       ) : null}
       <div className="sticky bottom-0 z-10 -mx-4 mt-4 bg-gradient-to-t from-canvas via-canvas to-canvas/0 px-4 pb-4 pt-5">
       {error ? <p className="mb-2 text-[13.5px] font-semibold" role="alert">{error}</p> : null}
-      <Button data-auth="action" fullWidth loading={saving} disabled={up === "uploading" || saving} onClick={() => {
+      <Button data-auth="action" fullWidth loading={saving && !assigning} disabled={up === "uploading" || saving || Boolean(addDuplicate) || Boolean(renameDuplicate)} onClick={() => {
+        if (addDuplicate || renameDuplicate) return;
         if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { setError("Check the email address."); return; }
         const pct = Number(share);
         if (share !== "none" && (!share || !(pct >= 0 && pct <= 100))) { setError("Set the barber’s share from 0 to 100%, or pick None."); return; }

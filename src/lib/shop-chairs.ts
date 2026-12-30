@@ -1,5 +1,8 @@
 "use client";
 import { rememberLeftLocation } from "@/lib/barber-locations";
+import { findDuplicateBarber, normalizeBarberName } from "@/lib/barber-name";
+import { moveBarberSeats } from "@/lib/owner-seats";
+import { branchName, readLocationStore } from "@/lib/shop-locations";
 import { cloudStorage, flushCloudKey } from "@/lib/cloud";
 
 import { useEffect, useState } from "react";
@@ -47,6 +50,15 @@ export interface ShopChair {
   shareSet?: boolean;
   /** When this barber was added (unix ms). Missing on barbers added before this was recorded. */
   createdAt?: number;
+}
+
+export { findDuplicateBarber, normalizeBarberName };
+
+/** Shown when a new barber would repeat an existing barber's name. */
+export const DUPLICATE_ADD_MESSAGE = "A barber with this name already exists. Assign them to this branch instead.";
+
+function placeName(locationId: string) {
+  try { return branchName(readLocationStore().branches, locationId) || "this shop"; } catch { return "this shop"; }
 }
 
 /** How long a newly added barber shows the "New" badge. */
@@ -202,8 +214,15 @@ export function saveChair(chair: ShopChair): string {
   const priorLocationIds = moving
     ? rememberLeftLocation(prev?.priorLocationIds, chairLocation(prev!), locationId)
     : (prev?.priorLocationIds ?? chair.priorLocationIds);
-  const taken = cur.find((c) => c.id !== chair.id && chairLocation(c) === locationId && chairBarberName(c).toLowerCase() === name.toLowerCase());
-  if (taken) return `${name} is already on ${taken.label}.`;
+  // One barber per name across every branch. A new barber with an existing name is refused (assign that barber
+  // instead); renaming an existing barber onto another barber's name is refused too. A legacy barber that already
+  // shares its name keeps it, so old duplicates can still be edited, moved or turned off.
+  const duplicate = findDuplicateBarber(cur, name, chair.id, locationId);
+  if (duplicate) {
+    if (!prev) return DUPLICATE_ADD_MESSAGE;
+    const before = [prev.barberName, prev.label].map((v) => normalizeBarberName(v ?? ""));
+    if (!before.includes(normalizeBarberName(name))) return `${name} already exists at ${placeName(chairLocation(duplicate))}.`;
+  }
   // A barber who already has a link keeps it. A new barber gets one now, so their share link exists on the server
   // as soon as the barber is saved (sharing right after adding never hands out a link the server doesn't know).
   const linkToken = prev ? (prev.linkToken || chair.linkToken || newLinkToken()) : (chair.linkToken || newLinkToken());
@@ -235,7 +254,28 @@ export function saveChair(chair: ShopChair): string {
   } catch {
     return "That photo is too large. Try a smaller one.";
   }
+  if (moving && prev) {
+    try { moveBarberSeats(prev.id, chairLocation(prev), locationId); } catch { /* seats are cosmetic; the barber move is saved */ }
+  }
   return "";
+}
+
+/**
+ * "Assign instead": moves an existing barber to another branch instead of adding a duplicate.
+ * Keeps the same id, barberId, link, photo, contact and split; the old branch goes into priorLocationIds,
+ * and their seat follows them (see moveBarberSeats). An inactive barber is turned back on.
+ */
+export async function assignBarberToLocation(chairId: string, locationId: string): Promise<string> {
+  const existing = readChairs().find((c) => c.id === chairId);
+  if (!existing) return "This barber is no longer available.";
+  return saveChairAndSync({ ...existing, locationId: locationId || HOME_LOCATION_ID, active: true });
+}
+
+/** Turns a barber back on (used by "Reactivate barber" when the duplicate is already in this branch). */
+export async function reactivateBarber(chairId: string): Promise<string> {
+  const existing = readChairs().find((c) => c.id === chairId);
+  if (!existing) return "This barber is no longer available.";
+  return saveChairAndSync({ ...existing, active: true });
 }
 
 export function removeChair(id: string): string {
@@ -331,12 +371,19 @@ export function setBarberPhoto(id: string, photoUrl: string): string {
  * On a server failure the barber stays on this phone (kept and retried), and saving again updates the same barber.
  */
 export async function saveChairAndSync(chair: ShopChair): Promise<string> {
+  const before = readChairs();
   const error = saveChair(chair);
   if (error) return error;
   try {
     await flushCloudKey(KEY);
     return "";
-  } catch {
+  } catch (e) {
+    const refused = e as Error & { status?: number };
+    if (refused?.status === 409) {
+      // Another device added this name first: undo the local copy so it isn't retried forever.
+      try { writeChairs(before); } catch { /* ignore */ }
+      return refused.message || DUPLICATE_ADD_MESSAGE;
+    }
     return "Couldn’t save to the server. Check your connection and tap Save again.";
   }
 }

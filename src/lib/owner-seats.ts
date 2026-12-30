@@ -211,6 +211,50 @@ export function editSeat(id: string, edit: SeatEdit) {
   }), [seatLocation(cur.find((s) => s.id === id) ?? { locationId: HOME_LOCATION_ID })]);
 }
 
+/**
+ * A barber moved from one branch to another (moved in Edit barber, or "Assign instead" on a duplicate name).
+ * Old branch: their seat there is cleaned up so it isn't left assigned to a barber who no longer works there.
+ * An empty auto-created seat for that barber is removed; any other seat just loses the assignment (a seat with a
+ * customer keeps the customer). New branch: when that branch's seats were already set up (auto-seeded or added by
+ * the owner), the barber gets a seat there: an empty unassigned seat if there is one, otherwise a new seat.
+ * A branch that hasn't been set up yet is left alone; its first open seeds one seat per barber.
+ */
+export function moveBarberSeats(chairId: string, fromLocationId: string, toLocationId: string) {
+  if (!chairId || fromLocationId === toLocationId) return;
+  const raw = cloudStorage.getItem(OWNER_SEATS_KEY);
+  if (!raw) return;
+  let seeded: string[] = [];
+  try { seeded = readSeededLocations(raw); } catch { return; }
+  const cur = normalizeSeats(raw);
+  if (!cur.length && !seeded.length) return;
+  let changed = false;
+  const next: OwnerSeat[] = [];
+  for (const seat of cur) {
+    if (seat.barberId === chairId && seatLocation(seat) === fromLocationId) {
+      changed = true;
+      const seededForBarber = seat.id.startsWith("seat-seed-" + encodeURIComponent(fromLocationId) + "-");
+      if (!seat.hasCustomer && seededForBarber) continue;
+      const kept = { ...seat };
+      delete kept.barberId;
+      next.push(kept);
+      continue;
+    }
+    next.push(seat);
+  }
+  const targetSetUp = seeded.includes(toLocationId) || next.some((s) => seatLocation(s) === toLocationId);
+  if (targetSetUp && !next.some((s) => s.barberId === chairId && seatLocation(s) === toLocationId)) {
+    const free = next.find((s) => seatLocation(s) === toLocationId && !s.barberId && !s.hasCustomer);
+    if (free) {
+      next[next.indexOf(free)] = { ...free, barberId: chairId };
+    } else {
+      const number = next.filter((s) => seatLocation(s) === toLocationId).reduce((max, s) => Math.max(max, s.number), 0) + 1;
+      next.push({ id: newId(), number, locationId: toLocationId, barberId: chairId, hasCustomer: false, createdAt: Date.now() });
+    }
+    changed = true;
+  }
+  if (changed) writeSeats(next.sort((a, b) => a.number - b.number));
+}
+
 export function useOwnerSeats() {
   const loc = useShopLocations();
   const [seats, setSeats] = useState<OwnerSeat[]>([]);

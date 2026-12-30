@@ -51,6 +51,7 @@ export function BarberProfile({ chairId, onClose }: { chairId: string; onClose: 
     return (
       <ChairEditor chair={chair} fresh={false} inService={Boolean(holder)} onBack={() => setEditing(false)}
         onSave={(next) => { const e = saveChair(next); if (!e) { setEditing(false); setNote("Saved."); } return e; }}
+        onAssigned={(message) => { setEditing(false); setNote(message); }}
         onRemove={() => {
           if (holder) return `${name} is with a customer. Finish that haircut before removing.`;
           const e = removeChair(chair.id);
