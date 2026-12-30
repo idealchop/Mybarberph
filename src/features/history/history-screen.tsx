@@ -18,6 +18,8 @@ import { useRemit } from "@/features/sales";
 const when = (ms?: number) => (ms ? new Date(ms).toLocaleString("en-US", { timeZone: "Asia/Manila", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "");
 import { HOME_LOCATION_ID, useShopLocations } from "@/lib/shop-locations";
 import { ownerPart } from "@/lib/split-view";
+import { RIVER_CUSTOMER_CARD_CLASS, RiverCustomerBadge } from "@/components/common/river-customer-badge";
+import { isRiverSource } from "@/lib/river-status";
 import { useShopChairs } from "@/lib/shop-chairs";
 
 /** Past visits, filterable by location and date (Today | 7d | 28d | custom). */
@@ -66,9 +68,12 @@ function VisitList({ rows, placeOf, claimOf }: { rows: ChairRequest[]; placeOf?:
   return (
     <ul className="mt-2 flex flex-col gap-2">
       {open ? <TransactionSheet row={rows.find((r) => r.id === open.id) ?? open} onClose={() => setOpen(null)} /> : null}
-      {rows.map((row) => (
-        <li key={row.id} role="button" tabIndex={0} aria-label={`View details for ${row.ref}`} onClick={() => setOpen(row)} onKeyDown={(e) => { if (e.key === "Enter") setOpen(row); }} className="flex cursor-pointer items-center justify-between rounded-card bg-surface px-4 py-3 shadow-card">
-          <span className="min-w-0">
+      {rows.map((row) => {
+        const river = isRiverSource(row.source);
+        return (
+        <li key={row.id} role="button" tabIndex={0} data-river-app={river ? "true" : undefined} aria-label={`View details for ${row.ref}`} onClick={() => setOpen(row)} onKeyDown={(e) => { if (e.key === "Enter") setOpen(row); }} className={"flex cursor-pointer items-center justify-between gap-3 rounded-card px-4 py-3 " + (river ? "border " + RIVER_CUSTOMER_CARD_CLASS : "bg-surface shadow-card")}>
+          {river ? <RiverCustomerBadge size="sm" /> : null}
+          <span className="min-w-0 flex-1">
             <b className="block truncate">{row.customerLabel || row.contact}</b>
             <small className="text-[12.5px] font-semibold text-muted">{row.serviceName} · {row.ref}{placeOf?.(row) ? ` · ${placeOf(row)}` : ""} · {when(row.completedAt ?? row.updatedAt)}</small>
             {row.paid ? (() => {
@@ -80,7 +85,8 @@ function VisitList({ rows, placeOf, claimOf }: { rows: ChairRequest[]; placeOf?:
           </span>
           <span className="flex items-center gap-1.5"><b>{peso(ownerPart(row, chairs))}</b><ChevronRight size={18} strokeWidth={2} className="flex-none text-subtle" aria-hidden /></span>
         </li>
-      ))}
+        );
+      })}
     </ul>
   );
 }

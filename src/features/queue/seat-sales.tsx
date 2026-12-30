@@ -12,6 +12,8 @@ import { DAY_RANGES } from "@/lib/sales-report";
 import { peso } from "@/lib/format";
 import { payMethodLabel } from "@/lib/pay-split";
 import { chairBarberName, type ShopChair } from "@/lib/shop-chairs";
+import { RiverCustomerBadge } from "@/components/common/river-customer-badge";
+import { isRiverSource } from "@/lib/river-status";
 import { seatLocation, type OwnerSeat } from "@/lib/owner-seats";
 
 const when = (ms?: number) => (ms ? new Date(ms).toLocaleString("en-US", { timeZone: "Asia/Manila", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "");
@@ -95,8 +97,10 @@ function SaleRow({ row, pctNow }: { row: ChairRequest; pctNow: number | null }) 
   const part = pct == null ? null : splitIncome(row.price || 0, pct).barber;
   const tip = tipOf(row);
   const paid = row.paid ? `Paid · ${payMethodLabel(row) ?? "Cash"}` : "";
+  const river = isRiverSource(row.source);
   return (
-    <li className="flex items-center gap-3 px-3.5 py-3">
+    <li data-river-app={river ? "true" : undefined} className={"flex items-center gap-3 px-3.5 py-3 " + (river ? "bg-slate-100" : "")}>
+      {river ? <RiverCustomerBadge size="xs" /> : null}
       <span className="min-w-0 flex-1 leading-[1.3]">
         <b className="block truncate text-[14px]">{who}</b>
         <small className="block truncate text-[12px] font-semibold text-muted">{[row.serviceName, when(row.completedAt), paid].filter(Boolean).join(" · ")}</small>

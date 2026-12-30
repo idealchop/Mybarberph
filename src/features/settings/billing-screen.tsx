@@ -139,10 +139,10 @@ function features(p: Plan): string[] {
   const plan = planInfo(p.id);
   const locations = plan.maxLocations === Infinity ? "Unlimited locations" : plan.maxLocations === 1 ? "1 location" : "Up to " + plan.maxLocations + " locations";
   if (p.id === "partner") return [
+    "Unlimited River customers",
     locations,
-    "Online bookings from River Mobile",
+    "Up to " + PARTNER_WALKINS_PER_DAY + " of your own customers per day",
     "Queue",
-    "Up to " + PARTNER_WALKINS_PER_DAY + " walk-ins per day",
     "Shop settings",
   ];
   return [

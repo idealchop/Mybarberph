@@ -1,4 +1,6 @@
 "use client";
+import { RiverCustomerBadge } from "@/components/common/river-customer-badge";
+import { isRiverSource } from "@/lib/river-status";
 import { visitOnLink } from "@/lib/barber-locations";
 import { showWaitingAndHistory } from "@/lib/barber-home";
 import { completeCut } from "@/components/transactions/complete-flow";
@@ -555,11 +557,13 @@ function ChairHistory({
   const time = (ms: number) => new Date(ms).toLocaleTimeString("en-US", { timeZone: "Asia/Manila", hour: "numeric", minute: "2-digit" });
   const item = (row: ChairRequest) => {
     const offer = visitOffer(row, haircut, treatments);
+    const river = isRiverSource(row.source);
     return (
-      <li key={row.id}>
+      <li key={row.id} data-river-app={river ? "true" : undefined} className={river ? "bg-slate-100" : undefined}>
         <button type="button" aria-label={`Order details for ${barberWho(row.customerLabel || row.contact)}`} onClick={() => setOpenRow(row)}
           className="flex w-full items-center gap-3 px-3.5 py-3 text-left active:bg-grey-100">
           <span className="w-[3.6rem] flex-none text-[12.5px] font-semibold tabular-nums text-muted">{time(row.completedAt!)}</span>
+          {river ? <RiverCustomerBadge size="xs" /> : null}
           <span className="min-w-0 flex-1">
             <b className="block truncate text-[14.5px]">{barberWho(row.customerLabel || row.contact)}</b>
             <small className="block truncate text-[12px] font-semibold text-muted">{[offer.label, tipOf(row) ? `Tip ${peso(tipOf(row))}` : ""].filter(Boolean).join(" · ")}</small>

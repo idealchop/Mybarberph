@@ -7,6 +7,7 @@ import { applyOverrides, cleanOverrides, toCentavos } from "@/lib/location-price
 import { ratingSummary, writeReview } from "./reviews";
 import { parseWeek } from "@/lib/shop-hours";
 import { entitledPlan } from "@/lib/entitlements";
+import { isRiverSource } from "@/lib/river-status";
 import "server-only";
 import { cappedGet } from "./capped-read";
 import { indexMissing } from "./index-error";
@@ -342,7 +343,7 @@ export function manilaDayStart(ms = Date.now()) {
 export async function walkInsToday(shopId: string, locationId?: string) {
   const loc = locationId || "home";
   const q = await shopRef(shopId).collection("bookings").where("createdAt", ">=", manilaDayStart()).get();
-  return q.docs.filter((d) => { const b = d.data() as ChairRequest; return b.channel === "walk-in" && (b.locationId || "home") === loc; }).length;
+  return q.docs.filter((d) => { const b = d.data() as ChairRequest; return b.channel === "walk-in" && !isRiverSource(b.source) && (b.locationId || "home") === loc; }).length;
 }
 
 // Cancelled (River Mobile customer cancel) is final like declined: nothing moves it forward.
@@ -374,7 +375,7 @@ export async function putBooking(shopId: string, row: Partial<ChairRequest>, bar
     if (payErr) throw new Error(payErr);
     clean.status = "done"; clean.createdAt = at; clean.startedAt = at;
     clean.editLog = [{ at: Date.now(), by: "Owner", role: "owner", changes: [`Manually added for ${new Date(at).toLocaleString("en-US", { timeZone: "Asia/Manila", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })}`] }];
-  } else if (!prev && clean.channel === "walk-in") {
+  } else if (!prev && clean.channel === "walk-in" && !isRiverSource(clean.source)) {
     // Server time decides the day; a client can't backdate a walk-in around the limit.
     clean.createdAt = Date.now();
     const shop = await getShopDoc();

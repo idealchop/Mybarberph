@@ -1,4 +1,5 @@
 "use client";
+import { RiverCustomerBadge } from "@/components/common/river-customer-badge";
 import { useMemo, useState } from "react";
 import { Calendar, ChevronDown, ChevronLeft, ChevronRight, Download } from "lucide-react";
 import { CoinIcon } from "@river-apps/icons";
@@ -125,8 +126,7 @@ export function SalesRecord({ data }: { data: SalesData }) {
                 <tr key={x.id} onClick={() => setOpen(x)} className="cursor-pointer border-t border-line hover:bg-grey-50">
                   <td className="whitespace-nowrap py-[8px] pl-1 pr-3 text-[13px] font-semibold text-ink-2">{clock(x.completedAt)}</td>
                   <td className="whitespace-nowrap py-[8px] pr-3"><Ref>{x.referenceId}</Ref></td>
-                  <td className="whitespace-nowrap py-[8px] pr-3"><span className="flex items-center gap-2.5"><Avatar name={x.customerName} preset={x.customerAvatar} size={28} /><b className="text-[14px] tracking-[-0.01em]">{x.customerName}</b>
-                    {x.fromRiverMobile ? <span className="ml-1 inline-flex items-center rounded-pill bg-grey-100 px-2 py-[3px] align-middle text-[10.5px] font-bold leading-none">River Mobile</span> : null}</span></td>
+                  <td className="whitespace-nowrap py-[8px] pr-3"><span className="flex items-center gap-2.5">{x.fromRiverMobile ? <RiverCustomerBadge size="xs" /> : <Avatar name={x.customerName} preset={x.customerAvatar} size={28} />}<b className="text-[14px] tracking-[-0.01em]">{x.customerName}</b></span></td>
                   <td className="whitespace-nowrap py-[8px] pr-3 text-[13.5px] font-semibold">{x.serviceLabel}</td>
                   <td className="whitespace-nowrap py-[8px] pr-3 text-[13.5px] font-bold">{barber(x.barberId)?.nickname}</td>
                   <td className="whitespace-nowrap py-[8px] pr-3"><PaymentPill method={x.paymentMethod} /></td>

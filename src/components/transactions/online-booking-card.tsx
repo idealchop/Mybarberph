@@ -1,10 +1,11 @@
 "use client";
-import { Check, CheckCircle2, Clock3, MapPin, Scissors, Smartphone } from "lucide-react";
+import { Check, CheckCircle2, Clock3, MapPin, Scissors } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/common/button";
 import { completeCut } from "@/components/transactions/complete-flow";
 import { markInChair, onlineOpenToday, requestLocation, setRequestStatus, useChairRequests, type ChairRequest } from "@/lib/chair-bookings";
 import { peso } from "@/lib/format";
+import { RIVER_CUSTOMER_CARD_CLASS, RiverCustomerBadge } from "@/components/common/river-customer-badge";
 import { isRiverSource } from "@/lib/river-status";
 
 export const ONLINE_BOOKING_GRID = "grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3 lg:gap-4";
@@ -19,28 +20,36 @@ export function OnlineBookingCard({ row, place }: { row: ChairRequest; place?: s
   const barber = [row.barberName, row.chairLabel && row.chairLabel !== row.barberName ? row.chairLabel : ""].filter(Boolean).join(" · ");
 
   return (
-    <article aria-label={"Booking for " + who} className="flex h-full min-w-0 flex-col rounded-[18px] border border-[#EAE8E4] bg-white p-4 text-ink shadow-[0_1px_2px_rgba(28,25,23,0.03),0_8px_20px_-14px_rgba(28,25,23,0.18)]">
+    <article
+      aria-label={"Booking for " + who}
+      data-river-app={river ? "true" : undefined}
+      className={"flex h-full min-w-0 flex-col rounded-[18px] border p-4 text-ink " + (river
+        ? RIVER_CUSTOMER_CARD_CLASS
+        : "border-[#EAE8E4] bg-white shadow-[0_1px_2px_rgba(28,25,23,0.03),0_8px_20px_-14px_rgba(28,25,23,0.18)]")}
+    >
       <div className="flex items-start justify-between gap-3">
-        <h3 className="min-w-0 break-words text-[16px] font-bold leading-6 tracking-[-0.015em]">{who}</h3>
+        <div className="flex min-w-0 items-center gap-2.5">
+          {river ? <RiverCustomerBadge size="sm" /> : null}
+          <h3 className="min-w-0 break-words text-[16px] font-bold leading-6 tracking-[-0.015em]">{who}</h3>
+        </div>
         <b className="flex-none text-[16px] font-bold leading-6 tracking-[-0.015em] tabular-nums">{peso(row.price || 0)}</b>
       </div>
 
-      <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-        <span className={tag + " bg-[#F5F5F4] text-[#57534E] ring-[#ECEBE8]"}>
-          {river ? <><Smartphone size={12} strokeWidth={1.9} aria-hidden />River Mobile</> : "Online"}
-        </span>
-        {paidOnline ? (
-          <span className={tag + " bg-[#F0FBF5] text-[#047857] ring-[#CDEEDD]"}>
-            <CheckCircle2 size={12} strokeWidth={2} aria-hidden />Paid online
-          </span>
-        ) : null}
-        {row.status === "accepted" || row.status === "in_chair" ? (
-          <span className={tag + " bg-[#EFF6FF] text-[#1D4ED8] ring-[#DBEAFE]"}>
-            <span className="size-1.5 rounded-full bg-current" aria-hidden />
-            {row.status === "accepted" ? "Accepted" : "In chair"}
-          </span>
-        ) : null}
-      </div>
+      {paidOnline || row.status === "accepted" || row.status === "in_chair" ? (
+        <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+          {paidOnline ? (
+            <span className={tag + " bg-[#F0FBF5] text-[#047857] ring-[#CDEEDD]"}>
+              <CheckCircle2 size={12} strokeWidth={2} aria-hidden />Paid online
+            </span>
+          ) : null}
+          {row.status === "accepted" || row.status === "in_chair" ? (
+            <span className={tag + " bg-[#EFF6FF] text-[#1D4ED8] ring-[#DBEAFE]"}>
+              <span className="size-1.5 rounded-full bg-current" aria-hidden />
+              {row.status === "accepted" ? "Accepted" : "In chair"}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
 
       <div className="mb-4 mt-4 flex flex-col gap-2 text-[13px] font-medium text-[#57534E]">
         <p className="flex items-start gap-2 text-[14px] font-semibold leading-5 text-ink"><Scissors size={15} strokeWidth={1.8} className="mt-0.5 flex-none text-[#787570]" aria-hidden /><span className="min-w-0 break-words">{row.serviceName}</span></p>
