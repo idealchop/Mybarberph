@@ -2,6 +2,14 @@
 
 Built from the git history (newest first). `main` → PROD, `dev` → DEV (same commit, fast-forwarded).
 
+## 2026-12-31 — v1.0.60
+
+A newer deploy now opens a full-screen Update Barbers PH page instead of the small top bar.
+- On launch, when the tab is focused or visible, and every 3 minutes (at least 10 seconds apart), the app asks `GET /api/version` with `cache: "no-store"` and a cache-busting query. It compares that build id with the running one. The page stays hidden when either value is unknown, the phone is offline, or the request fails. No Firestore reads.
+- The page shows the Barbers.ph mark, the River partner hero (people on the gradient card, without floating icons or the location pill), Skip, and Update. Skip hides that deployed build for the rest of the session. Update asks a waiting service worker to take over, then reloads.
+- The page is mounted once at the app root, so owner, barber, kiosk and guest screens all get it, and the first paint is not blocked.
+- Service worker (cache `v60`). App version is `1.0.60` (Settings and `/api/version` read it from `package.json`).
+
 ## 2026-12-28 — v1.0.59
 
 River Mobile can talk to Barbers.ph through the River Bridge on both DEV and PROD.

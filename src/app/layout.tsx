@@ -4,6 +4,7 @@ import "@river-apps/tokens/fonts.css";
 import "./globals.css";
 import { TierProvider } from "@/lib/tier";
 import { PwaHost } from "@/components/pwa/pwa-host";
+import { UpdatePrompt } from "@/components/pwa/update-prompt";
 
 export const metadata: Metadata = {
   title: { default: "Barbers.ph", template: "%s · Barbers.ph" },
@@ -34,6 +35,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         <TierProvider>{children}<CompleteFlowHost /></TierProvider>
         <PwaHost />
+        <UpdatePrompt />
       </body>
     </html>
   );

@@ -1,25 +1,21 @@
 "use client";
 import { BUILD_ID } from "@/lib/app-version";
 /**
- * Registers the service worker and shows "Update available" when a newer deploy is live (Jimboy, 2026-10-20).
- * A new version is found by the SW update check and by /api/version, on load, when the tab comes back and
- * every 30 minutes. Nothing reloads by itself: the page only reloads after the person taps Update, so a
- * half-filled form is never lost.
+ * Registers the service worker. A newer deploy is offered by UpdatePrompt (full-screen page),
+ * which checks /api/version on load, when the tab comes back, and every 3 minutes.
+ * Nothing reloads by itself: the page only reloads after the person taps Update.
  */
-import { CheckCircle2, RefreshCw } from "lucide-react";
+import { CheckCircle2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { isStandalone, listenForInstall } from "@/lib/pwa";
 import { usePathname } from "next/navigation";
 import { warmCache } from "@/lib/sw-warm";
 
 const BUILD = BUILD_ID;
-const EVERY = 30 * 60_000;
 
 const ownVersion = (w: ServiceWorker | null | undefined) => !!w && new URL(w.scriptURL).searchParams.get("v") === BUILD;
 
 export function PwaHost() {
-  const [update, setUpdate] = useState(false);
-  const [busy, setBusy] = useState(false);
   const reg = useRef<ServiceWorkerRegistration | null>(null);
   const wanted = useRef(false);
   const pathname = usePathname();
@@ -42,30 +38,23 @@ export function PwaHost() {
         if (w.state !== "installed") return;
         // The worker for the code already on screen just takes over quietly; a newer one waits for Update.
         if (ownVersion(w)) w.postMessage("SKIP_WAITING");
-        else if (navigator.serviceWorker.controller) setUpdate(true);
       };
       settle();
       w.addEventListener("statechange", settle);
     };
-    // A new worker took over. Reload when asked (Update button) or right at launch, before anything was typed;
-    // later in a session the "Update available" bar asks first. Guarded so it reloads at most once a minute.
+    // A new worker took over. Reload when asked (Update button) or right at launch, before anything was typed.
     // First visit: the first worker claiming the page is not an update, so no reload then.
     const hadController = !!navigator.serviceWorker?.controller;
     const onController = () => {
       if (!hadController && !wanted.current) return;
       const atLaunch = performance.now() < 15_000;
-      if (!wanted.current && !atLaunch) { setUpdate(true); return; }
+      if (!wanted.current && !atLaunch) return;
       try { const k = "bp.swReload", last = Number(sessionStorage.getItem(k)) || 0; if (Date.now() - last < 60_000) return; sessionStorage.setItem(k, String(Date.now())); } catch { /* storage blocked */ }
       window.location.reload();
     };
     const check = async () => {
       if (stop || document.visibilityState !== "visible") return;
       void reg.current?.update().catch(() => {});
-      try {
-        const res = await fetch("/api/version", { cache: "no-store" });
-        const { build } = (await res.json()) as { build?: string };
-        if (build && build !== "dev" && BUILD !== "dev" && build !== BUILD) setUpdate(true);
-      } catch { /* offline: try again later */ }
     };
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.addEventListener("controllerchange", onController);
@@ -80,7 +69,7 @@ export function PwaHost() {
     const onVis = () => void check();
     document.addEventListener("visibilitychange", onVis);
     window.addEventListener("focus", onVis);
-    const t = window.setInterval(onVis, EVERY);
+    const t = window.setInterval(onVis, 3 * 60_000);
     return () => {
       stop = true;
       document.removeEventListener("visibilitychange", onVis);
@@ -90,29 +79,7 @@ export function PwaHost() {
     };
   }, []);
 
-  async function apply() {
-    setBusy(true);
-    wanted.current = true;
-    const r = reg.current;
-    try { await r?.update(); } catch { /* reload anyway */ }
-    const w = r?.waiting;
-    if (w && navigator.serviceWorker.controller) {
-      w.postMessage("SKIP_WAITING"); // controllerchange reloads
-      window.setTimeout(() => window.location.reload(), 3000);
-    } else window.location.reload();
-  }
-
-  if (!update) return <InstalledWelcome />;
-  return (
-    <div role="status" className="fixed inset-x-0 top-0 z-[90] flex justify-center px-3 pt-[max(8px,env(safe-area-inset-top))]">
-      <div className="flex w-full max-w-[402px] items-center gap-3 rounded-pill bg-ink py-1.5 pl-4 pr-1.5 text-on-ink shadow-card">
-        <span className="min-w-0 flex-1 truncate text-[13px] font-bold">Update available</span>
-        <button type="button" onClick={() => void apply()} disabled={busy} className="inline-flex h-9 flex-none items-center gap-1.5 rounded-pill bg-surface px-4 text-[13px] font-bold text-ink disabled:opacity-60">
-          <RefreshCw size={14} className={busy ? "animate-spin" : ""} aria-hidden /> {busy ? "Updating…" : "Update"}
-        </button>
-      </div>
-    </div>
-  );
+  return <InstalledWelcome />;
 }
 
 /** First launch from the home screen: "Installed! Welcome" once per device. */

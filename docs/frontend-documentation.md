@@ -42,6 +42,7 @@ App state lives on the server. The browser keeps three small items, flagged in t
 | `barbers.active-booking:{shopId}` (ticket id) | localStorage | Customer finds their queue ticket again after a refresh, without an account |
 | `bp.authRedirect` | sessionStorage | Return path across the Google redirect sign-in, deleted right after |
 | `bp.authTest` | localStorage | DEV-only opt-in for Firebase test phone numbers |
+| `bp.update.skip` | sessionStorage | Deployed build id the person skipped on the Update Barbers PH page; cleared when the tab session ends |
 
 Firebase Auth's own persistence (IndexedDB) is the SDK default.
 
@@ -54,3 +55,7 @@ Firebase Auth's own persistence (IndexedDB) is the SDK default.
 ## Style
 
 Use the existing UI kit components (`StatCard`, `RangeChips`, sheets, pills) and tokens (`text-muted`, `bg-grey-*`, `font-extrabold` section labels). New UI in this pass (pay split lines, Done date chip) reuses them; no new visual language.
+
+## Update page
+
+`UpdatePrompt` is mounted once in the root layout. After the first paint it compares the running `NEXT_PUBLIC_BUILD_ID` with `GET /api/version?_v=` (`cache: "no-store"`). Checks run on launch, when the tab is focused or visible, and every 3 minutes, with a 10 second minimum gap. The full-screen page stays hidden when either build id is unknown, the phone is offline, or the request fails. Skip stores the deployed build in `sessionStorage["bp.update.skip"]`. Update posts `SKIP_WAITING` to a waiting service worker, then reloads.

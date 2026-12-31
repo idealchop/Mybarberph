@@ -93,7 +93,7 @@ describe("v1.0.58 useShopLocations ready on remount", () => {
 describe("v1.0.58 service worker RSC stale-while-revalidate", () => {
   const sw = readFileSync("public/sw.js", "utf8");
   it("cache generation bumped and RSC serves a saved payload first", () => {
-    expect(sw).toMatch(/const GEN = "v59"/);
+    expect(sw).toMatch(/const GEN = "v60"/);
     expect(sw).toContain("rsc(event, req, url)");
     expect(sw).toMatch(/if \(hit\) \{\s*event\.waitUntil\(fetch\(req\)/);
   });

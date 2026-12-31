@@ -84,5 +84,6 @@ Every error is `{ "error": "<human message>", "code": "<ErrorCode>" }` (`apiErro
 
 | Method & path | Auth |
 | :--- | :--- |
+| `GET /api/version` | none. `{ build, version }` for the running deploy (`Cache-Control: no-store`). The update page compares `build` with the tab's `NEXT_PUBLIC_BUILD_ID`. |
 | `POST /api/billing/webhook` | PayMongo HMAC signature |
 | `POST /api/companion/tips` | `COMPANION_CRON_SECRET` |

@@ -224,3 +224,17 @@ Not run against DEV or prod. No live token was requested.
 | TC-RB-CFG-04 / WH-05 | prod webhook URL `bridgeProd`, key `barbers-to-bridge-prod-v1`, HMAC path `/hooks/barbers` | `tests/unit/river-bridge-webhooks.test.ts` | PASS |
 | TC-RB-API-01..PAY | partner create/get/cancel/check-in/payment on fake db | `tests/api/river-partner-orders.test.ts` | PASS |
 | lint / typecheck / test / build | `npm run typecheck && npm run lint && npm test && npm run build` | local | PASS (506 tests) |
+
+## 2026-12-31 v1.0.60 update page (local)
+
+| ID | Case | Where | Result |
+| :--- | :--- | :--- | :--- |
+| TC-UPD-HP-01 | a newer deployed build prompts when it has not been skipped | `tests/unit/v1060-update-page.test.ts` | PASS |
+| TC-UPD-HP-02 | the current build does not prompt | same | PASS |
+| TC-UPD-HP-03 | Skip hides that deployed build for the session | same | PASS |
+| TC-UPD-NEG-01 | unknown, blank, or `dev` build ids never prompt | same | PASS |
+| TC-UPD-NEG-02 | a failed or incomplete `/api/version` body is unknown | same | PASS |
+| TC-UPD-ODD-01 | dismiss is stored in sessionStorage | same | PASS |
+| TC-UPD-ODD-02 | 10 s gap and 3 minute interval | same | PASS |
+| TC-UPD-UI-01 | local production app: current build hides the page; simulated newer build shows it at 402×874 and 320×568 | headless Chrome against `next start` | PASS |
+| lint / typecheck / test / build | `npm run typecheck && npm run lint && npm test && npm run build` | local | PASS (559 tests) |
