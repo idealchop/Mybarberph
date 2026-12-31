@@ -636,6 +636,31 @@ export function saveBooking(row: ChairRequest) {
   sendBooking(row);
 }
 
+export type BookingSaveResult = { ok: true; queued: boolean } | { ok: false; message: string };
+
+/**
+ * Saves a visit like saveBooking, and waits for the server's answer so the screen can confirm it or say why it
+ * failed (e.g. the Partner walk-in limit). Offline, or while older saves are still waiting, the save is queued on
+ * this phone and reported as saved (queued: true).
+ */
+export async function saveBookingConfirmed(row: ChairRequest): Promise<BookingSaveResult> {
+  if (!mode) return { ok: false, message: "You're not signed in." };
+  const waiting = offline() || (queue?.size() ?? 0) > 0 || Boolean(inflight.get(row.id));
+  saveBooking(row);
+  if (waiting) return { ok: true, queued: true };
+  try {
+    await api(`${base()}/bookings/${encodeURIComponent(row.id)}`, { method: "PUT", body: JSON.stringify({ booking: row }) });
+    return { ok: true, queued: false };
+  } catch (e) {
+    const err = e as Error & { status?: number };
+    // saveBooking's own send already queued it on this phone.
+    if (isNetworkError(err)) return { ok: true, queued: true };
+    refused(row, err);
+    if (err.status !== 402) set({ bookings: snap.bookings.filter((b) => b.id !== row.id) });
+    return { ok: false, message: err.message || "The server refused the save." };
+  }
+}
+
 /** Barber link: the barber sets their own name. */
 export async function saveBarberName(name: string) {
   if (mode?.kind !== "barber") return;

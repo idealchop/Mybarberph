@@ -3,7 +3,9 @@ import { BUILD_ID } from "@/lib/app-version";
 /**
  * Registers the service worker. A newer deploy is offered by UpdatePrompt (full-screen page),
  * which checks /api/version on load, when the tab comes back, and every 3 minutes.
- * Nothing reloads by itself: the page only reloads after the person taps Update.
+ * Nothing reloads by itself: the page only reloads after the person taps Update. A newer service worker
+ * taking over never reloads the page either, so the old "Update available" bar can never be skipped past
+ * and the full-screen "Update Barbers PH" page is the only update prompt.
  */
 import { CheckCircle2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -17,7 +19,6 @@ const ownVersion = (w: ServiceWorker | null | undefined) => !!w && new URL(w.scr
 
 export function PwaHost() {
   const reg = useRef<ServiceWorkerRegistration | null>(null);
-  const wanted = useRef(false);
   const pathname = usePathname();
   // v1.0.39: keep this page (and the main pages + loaded files) on the phone for offline use, a moment after it renders.
   useEffect(() => {
@@ -42,22 +43,13 @@ export function PwaHost() {
       settle();
       w.addEventListener("statechange", settle);
     };
-    // A new worker took over. Reload when asked (Update button) or right at launch, before anything was typed.
-    // First visit: the first worker claiming the page is not an update, so no reload then.
-    const hadController = !!navigator.serviceWorker?.controller;
-    const onController = () => {
-      if (!hadController && !wanted.current) return;
-      const atLaunch = performance.now() < 15_000;
-      if (!wanted.current && !atLaunch) return;
-      try { const k = "bp.swReload", last = Number(sessionStorage.getItem(k)) || 0; if (Date.now() - last < 60_000) return; sessionStorage.setItem(k, String(Date.now())); } catch { /* storage blocked */ }
-      window.location.reload();
-    };
+    // A new worker taking over (it claims the page on activate) never reloads: the open page keeps running and
+    // UpdatePrompt offers the full-screen "Update Barbers PH" page. Only its Update button reloads.
     const check = async () => {
       if (stop || document.visibilityState !== "visible") return;
       void reg.current?.update().catch(() => {});
     };
     if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.addEventListener("controllerchange", onController);
       navigator.serviceWorker.register(`/sw.js?v=${encodeURIComponent(BUILD)}`, { scope: "/", updateViaCache: "none" }).then((r) => {
         reg.current = r;
         watch(r.waiting);
@@ -75,7 +67,6 @@ export function PwaHost() {
       document.removeEventListener("visibilitychange", onVis);
       window.removeEventListener("focus", onVis);
       window.clearInterval(t);
-      if ("serviceWorker" in navigator) navigator.serviceWorker.removeEventListener("controllerchange", onController);
     };
   }, []);
 
