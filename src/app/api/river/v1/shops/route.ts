@@ -1,6 +1,6 @@
 import { json } from "@/lib/server/auth";
 import { withRiver } from "@/lib/server/river";
-import { publicShop, type ShopDoc } from "@/lib/server/shops";
+import { publicShop, riverPartnerOn, type ShopDoc } from "@/lib/server/shops";
 import { adminDb } from "@/lib/firebase/admin";
 
 export const dynamic = "force-dynamic";
@@ -22,7 +22,7 @@ async function listShops(req: Request) {
   const radius = Math.min(200, Number(q.get("radiusKm")) || 25);
   const limit = Math.min(100, Number(q.get("limit")) || 50);
   const snap = await adminDb().collection("shops").where("listed", "==", true).limit(500).get();
-  let shops = snap.docs.filter((d) => (d.data() as ShopDoc).riverPartnerEnabled === true).map((d) => publicShop(d.id, d.data() as ShopDoc)).map((s) => ({ ...s, distanceKm: null as number | null }));
+  let shops = snap.docs.filter((d) => riverPartnerOn(d.data() as ShopDoc)).map((d) => publicShop(d.id, d.data() as ShopDoc)).map((s) => ({ ...s, distanceKm: null as number | null }));
   if (Number.isFinite(lat) && Number.isFinite(lng) && q.get("lat") && q.get("lng")) {
     shops = shops
       .filter((s) => s.location)

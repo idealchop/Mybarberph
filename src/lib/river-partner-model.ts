@@ -38,10 +38,14 @@ function parse(raw: string | null | undefined): Record<string, unknown> {
   }
 }
 
+/**
+ * River Partner is ON by default: a shop that never saved the setting (no record, or no boolean
+ * enabled) reads as ON. Only an explicit enabled: false turns it off.
+ */
 export function parseRiverPartner(raw: string | null | undefined): RiverPartnerState {
   const v = parse(raw);
   return {
-    enabled: v.enabled === true,
+    enabled: v.enabled !== false,
     ...(typeof v.acceptedAt === "number" ? { acceptedAt: v.acceptedAt } : {}),
     ...(typeof v.updatedAt === "number" ? { updatedAt: v.updatedAt } : {}),
   };

@@ -19,11 +19,13 @@ describe("owner navigation", () => {
 });
 
 describe("River Partner and E-wallet state", () => {
-  it("River Partner is off until the owner enables it", () => {
-    expect(parseRiverPartner(null).enabled).toBe(false);
-    expect(parseRiverPartner("broken").enabled).toBe(false);
-    expect(parseRiverPartner('{"enabled":"true"}').enabled).toBe(false);
+  it("River Partner is on by default until the owner turns it off", () => {
+    expect(parseRiverPartner(null).enabled).toBe(true);
+    expect(parseRiverPartner("broken").enabled).toBe(true);
+    expect(parseRiverPartner("{}").enabled).toBe(true);
     expect(parseRiverPartner('{"enabled":true}').enabled).toBe(true);
+    // Explicit off stays off.
+    expect(parseRiverPartner('{"enabled":false}').enabled).toBe(false);
   });
   it("validates amounts and reserves pending withdrawals", () => {
     expect(amountToCentavos("125.50")).toBe(12550);

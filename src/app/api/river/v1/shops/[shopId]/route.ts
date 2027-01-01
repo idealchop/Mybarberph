@@ -1,6 +1,6 @@
 import { json, notFound } from "@/lib/server/auth";
 import { withRiver } from "@/lib/server/river";
-import { publicShop, shopRef, type ShopDoc } from "@/lib/server/shops";
+import { publicShop, riverPartnerOn, shopRef, type ShopDoc } from "@/lib/server/shops";
 
 export const dynamic = "force-dynamic";
 
@@ -11,6 +11,6 @@ export async function GET(req: Request, { params }: { params: Promise<{ shopId: 
     if (!/^[\w-]{6,128}$/.test(id)) return notFound("Shop not found");
     const snap = await shopRef(id).get();
     const d = snap.exists ? snap.data() as ShopDoc : undefined;
-    return d?.listed && d.riverPartnerEnabled === true ? json({ shop: publicShop(id, d) }) : notFound("Shop not found");
+    return d?.listed && riverPartnerOn(d) ? json({ shop: publicShop(id, d) }) : notFound("Shop not found");
   });
 }

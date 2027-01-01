@@ -83,7 +83,10 @@ export interface ShopDoc {
   /** Home service settings (River Mobile only), mirrored from the "barbers.home-service" state. */
   homeService?: import("@/lib/home-service-model").HomeServiceFile;
   listed: boolean;
-  /** Owner opt-in: all locations are available in the River Mobile App. */
+  /**
+   * River Partner: all locations are available in the River Mobile App. ON by default (written true on
+   * registration); only an explicit false (owner turned it off in Settings → River Partner) hides the shop.
+   */
   riverPartnerEnabled?: boolean;
   createdAt: number;
   updatedAt: number;
@@ -102,6 +105,9 @@ export interface ShopDoc {
 
 const db = () => adminDb();
 export const shopRef = (shopId: string) => db().collection("shops").doc(shopId);
+
+/** River Partner is ON unless the owner explicitly turned it off. */
+export const riverPartnerOn = (s: Pick<ShopDoc, "riverPartnerEnabled"> | null | undefined) => s?.riverPartnerEnabled !== false;
 
 /** How many deleted booking ids the shop doc keeps for the sales cursor. Past this, a refresh reads its window once. */
 export const SALES_GONE_CAP = 80;
@@ -143,7 +149,9 @@ export function emptyShop(uid: string): ShopDoc {
   return {
     ownerUid: uid, plan: "partner", planStatus: "active", planRenewsAt: null,
     name: "", address: "", area: "", phone: "", about: "", hours: "", location: null,
-    photoUrls: [], logoUrl: "", branches: [], menu: [], listed: false, createdAt: now, updatedAt: now,
+    photoUrls: [], logoUrl: "", branches: [], menu: [], listed: false,
+    // River Partner is ON from registration; the owner can turn it off in Settings → River Partner.
+    riverPartnerEnabled: true, createdAt: now, updatedAt: now,
   };
 }
 
@@ -760,7 +768,7 @@ export async function createPublicBooking(shopId: string, input: { serviceId?: s
   if (!shop) throw new Error("Shop not found");
   if (input.source === "river" || input.source === "river_mobile") {
     const d = (await shopRef(shopId).get()).data() as ShopDoc | undefined;
-    if (d?.riverPartnerEnabled !== true) throw new Error("Shop not found");
+    if (!riverPartnerOn(d)) throw new Error("Shop not found");
   }
   const ids = (Array.isArray(input.serviceIds) && input.serviceIds.length ? input.serviceIds : [input.serviceId]).filter(Boolean);
   const branchOk = input.locationId && shop.branches.some((b) => b.id === input.locationId);
