@@ -53,7 +53,7 @@ export function parseRiverPartner(raw: string | null | undefined): RiverPartnerS
 
 export function parseWallet(raw: string | null | undefined): WalletState {
   const v = parse(raw);
-  const balanceCentavos = typeof v.balanceCentavos === "number" && Number.isSafeInteger(v.balanceCentavos) && v.balanceCentavos >= 0 ? v.balanceCentavos : 0;
+  const balanceCentavos = typeof v.balanceCentavos === "number" && Number.isSafeInteger(v.balanceCentavos) ? v.balanceCentavos : 0;
   const transactions = Array.isArray(v.transactions) ? v.transactions.filter((t): t is WalletTransaction => {
     if (!t || typeof t !== "object") return false;
     const x = t as Partial<WalletTransaction>;
